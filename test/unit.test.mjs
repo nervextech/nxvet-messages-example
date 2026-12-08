@@ -7,7 +7,9 @@ import { ConfigError, loadConfig, loadEnvFile } from '../src/config.mjs';
 import { backoffMs, retryAfterMs } from '../src/client.mjs';
 import { createSseParser } from '../src/sse.mjs';
 import { ResolveError, resolveBadge, resolveRecipient } from '../src/resolve.mjs';
-import { WavError, checkRecording, inspectWav } from '../src/wav.mjs';
+import { WavError, checkRecording, contentTypeOf, inspectWav } from '../src/wav.mjs';
+import { readFileSync } from 'node:fs';
+const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
 import { ReplyBudget, cleanReply, decide, DEFAULTS, responderCommand, responderEnv, splitCommand, systemPrompt, userPrompt } from '../src/assistant.mjs';
 import { formatMessage, parseArgs } from '../src/cli.mjs';
 import { tinyWav } from './mock-server.mjs';
@@ -152,8 +154,26 @@ test('wav: the formats the server takes are taken here too', () => {
   assert.equal(checkRecording(tinyWav({ seconds: 60, sampleRate: 48000, channels: 2 })).durationMs, 60_000);
 });
 
+test('opus: what browsers and tools record in Ogg and WebM is taken, and sent as what it is', () => {
+  const ogg = checkRecording(fixture('tone-1_5s.ogg'));
+  assert.equal(ogg.container, 'ogg');
+  assert.ok(ogg.durationMs > 1450 && ogg.durationMs <= 1500, String(ogg.durationMs));
+  assert.deepEqual(checkRecording(fixture('tone-1_5s.webm')), { container: 'webm', durationMs: null }, 'WebM from a recorder has no duration: the server checks it');
+  assert.equal(checkRecording(fixture('chrome-tone.webm')).container, 'webm');
+  assert.equal(contentTypeOf(fixture('tone-1_5s.ogg')), 'audio/ogg');
+  assert.equal(contentTypeOf(fixture('chrome-tone.webm')), 'audio/webm');
+  assert.equal(contentTypeOf(tinyWav()), 'audio/wav');
+});
+
+test('opus: other audio in Ogg or WebM is refused by name', () => {
+  assert.throws(() => checkRecording(fixture('tone-vorbis.ogg')), /That Ogg file holds Vorbis audio; Ogg and WebM files must hold Opus/);
+  assert.throws(() => checkRecording(fixture('tone-vorbis.webm')), /That WebM file holds Vorbis audio/);
+  assert.throws(() => checkRecording(fixture('tone-5_1.ogg')), /6 channels in a surround layout/);
+  assert.throws(() => checkRecording(fixture('tone-1_5s.ogg').subarray(0, 40)), /cut short/);
+});
+
 test('wav: what the server would refuse is refused here, with what to do', () => {
-  assert.throws(() => checkRecording(Buffer.from('not audio at all, just some text that is long enough')), /not a WAV file/);
+  assert.throws(() => checkRecording(Buffer.from('not audio at all, just some text that is long enough')), /not a WAV, Ogg or WebM file/);
   assert.throws(() => checkRecording(tinyWav({ seconds: 0.2 })), /too short/);
   assert.throws(() => checkRecording(tinyWav({ seconds: 61 })), /too long/);
   assert.throws(() => checkRecording(tinyWav({ format: 7, bits: 8 })), /μ-law audio, which is compressed.*ffmpeg/);
@@ -168,10 +188,10 @@ test('wav: what the server would refuse is refused here, with what to do', () =>
   assert.throws(() => checkRecording(tinyWav({ channels: 2, blockAlign: 3 })), /damaged/);
   assert.throws(() => checkRecording(tinyWav({ seconds: 0 })), /no audio/);
   for (const [start, kind] of [['ID3\u0004 mp3', 'an MP3 file'], ['\u0000\u0000\u0000\u0020ftypM4A m4a', 'an M4A or MP4 file \\(AAC\\)'],
-    ['OggS ogg', 'an Ogg file'], ['fLaC flac', 'a FLAC file'], ['\u001a\u0045\u00df\u00a3 webm', 'a WebM file']]) {
-    assert.throws(() => checkRecording(Buffer.from(start, 'latin1')), new RegExp(`That is ${kind}, not a WAV file\\. Convert it with: ffmpeg`));
+    ['fLaC flac', 'a FLAC file']]) {
+    assert.throws(() => checkRecording(Buffer.from(start, 'latin1')), new RegExp(`That is ${kind}, which is not accepted\\. Send WAV, or Opus in Ogg or WebM\\. Convert it with: ffmpeg`));
   }
-  assert.throws(() => checkRecording(Buffer.from('just some text, nothing audio')), /That is not a WAV file\. Convert/);
+  assert.throws(() => checkRecording(Buffer.from('just some text, nothing audio')), /That is not a WAV, Ogg or WebM file\. Send WAV, or Opus in Ogg or WebM\. Convert/);
   assert.throws(() => checkRecording(Buffer.alloc(13 * 1024 * 1024)), /too large/);
   assert.throws(() => checkRecording(tinyWav().subarray(0, 36)), WavError);
 });

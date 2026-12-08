@@ -1,7 +1,10 @@
 // Checks a recording before it is uploaded, so a file the server would refuse never leaves the
-// computer. It accepts exactly what the server accepts: a WAV file of integer PCM (8, 16, 24 or 32
-// bits) or float (32 or 64 bits), with the plain or the "extensible" header, 1 to 8 channels
-// (the server mixes them to one), 8 to 48 kHz, 0.5 to 60 seconds, 12 MB at most.
+// computer. It accepts what the server accepts:
+//   - a WAV file of integer PCM (8, 16, 24 or 32 bits) or float (32 or 64 bits), with the plain or
+//     the "extensible" header, 1 to 8 channels (the server mixes them to one), 8 to 48 kHz;
+//   - Opus in an Ogg or WebM file (what browsers record), mono or stereo;
+// 0.5 to 60 seconds, 12 MB at most. The server checks everything again; this only spares a
+// pointless upload and says why in plain words.
 
 export class WavError extends Error {}
 
@@ -12,7 +15,7 @@ export const MAX_BYTES = 12 * 1024 * 1024;
 const PCM = 1;
 const FLOAT = 3;
 const EXTENSIBLE = 0xfffe;
-const CONVERT = 'Convert it with: ffmpeg -i in.m4a -ac 1 -ar 16000 -c:a pcm_s16le out.wav';
+const CONVERT = 'Convert it with: ffmpeg -i in.m4a -ac 1 -ar 16000 -c:a pcm_s16le out.wav (or -c:a libopus out.ogg)';
 const COMPRESSED = { 2: 'ADPCM', 0x11: 'ADPCM', 6: 'A-law', 7: 'μ-law', 0x50: 'MP3', 0x55: 'MP3' };
 
 /** What kind of audio file this is, by its first bytes, when it is a common one. */
@@ -20,9 +23,7 @@ function sniff(b) {
   const ascii = (at, text) => b.length >= at + text.length && b.toString('latin1', at, at + text.length) === text;
   if (ascii(0, 'ID3') || (b.length >= 2 && b[0] === 0xff && (b[1] & 0xe0) === 0xe0)) return 'an MP3 file';
   if (ascii(4, 'ftyp')) return 'an M4A or MP4 file (AAC)';
-  if (ascii(0, 'OggS')) return 'an Ogg file';
   if (ascii(0, 'fLaC')) return 'a FLAC file';
-  if (b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'a WebM file';
   if (ascii(0, 'RF64')) return 'an RF64 file (a WAV over 4 GB)';
   return null;
 }
@@ -31,7 +32,7 @@ function sniff(b) {
 export function inspectWav(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 12 || buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WAVE') {
     const kind = Buffer.isBuffer(buffer) ? sniff(buffer) : null;
-    throw new WavError(`That is ${kind ? `${kind}, not a WAV file` : 'not a WAV file'}. ${CONVERT}`);
+    throw new WavError(`That is ${kind ? `${kind}, which is not accepted` : 'not a WAV, Ogg or WebM file'}. Send WAV, or Opus in Ogg or WebM. ${CONVERT}`);
   }
   let offset = 12;
   let format = null;
@@ -79,11 +80,54 @@ export function inspectWav(buffer) {
   return { sampleRate, channels, bitsPerSample, float: tag === FLOAT, durationMs };
 }
 
+/** The content type to send a recording with, from its first bytes. */
+export function contentTypeOf(buffer) {
+  if (isOgg(buffer)) return 'audio/ogg';
+  if (isWebm(buffer)) return 'audio/webm';
+  return 'audio/wav';
+}
+
+const isOgg = (b) => Buffer.isBuffer(b) && b.length >= 4 && b.toString('latin1', 0, 4) === 'OggS';
+const isWebm = (b) => Buffer.isBuffer(b) && b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3;
+
+/**
+ * An Ogg file: its first page must hold "OpusHead". The length is the last page's granule position
+ * (48 kHz samples) less the pre-skip. `{ container, channels, durationMs }`.
+ */
+export function inspectOgg(buffer) {
+  const firstPacket = 27 + buffer[26];
+  if (buffer.length < firstPacket + 19) throw new WavError('That Ogg file is cut short or damaged.');
+  const head = buffer.subarray(firstPacket);
+  if (head.toString('latin1', 0, 8) !== 'OpusHead') {
+    const name = head[0] === 1 && head.toString('latin1', 1, 7) === 'vorbis' ? 'Vorbis audio' : head.toString('latin1', 1, 5) === 'FLAC' ? 'FLAC audio' : 'something other than Opus';
+    throw new WavError(`That Ogg file holds ${name}; Ogg and WebM files must hold Opus. ${CONVERT}`);
+  }
+  const channels = head[9];
+  if (head[18] !== 0 || channels > 2) throw new WavError(`That Opus file has ${channels} channels in a surround layout; send mono or stereo.`);
+  const preSkip = head.readUInt16LE(10);
+  const last = buffer.lastIndexOf('OggS', buffer.length - 27);
+  if (last < 0 || last + 14 > buffer.length) throw new WavError('That Ogg file is cut short or damaged.');
+  const granule = Number(buffer.readBigInt64LE(last + 6));
+  return { container: 'ogg', channels, durationMs: granule > preSkip ? Math.floor((granule - preSkip) / 48) : 0 };
+}
+
+/** A WebM file: it must have an Opus track. A recorder writes no duration, so the server checks the length. */
+export function inspectWebm(buffer) {
+  const text = buffer.toString('latin1', 0, Math.min(buffer.length, 4096));
+  if (!/webm|matroska/.test(text)) throw new WavError('That is not a WebM file.');
+  if (!text.includes('A_OPUS')) {
+    const codec = /A_(VORBIS|AAC|FLAC|MPEG\/L3|PCM)/.exec(text)?.[1];
+    const name = { VORBIS: 'Vorbis audio', AAC: 'AAC audio', FLAC: 'FLAC audio', 'MPEG/L3': 'MP3 audio', PCM: 'uncompressed audio (send it as a WAV file)' }[codec];
+    throw new WavError(`That WebM file holds ${name ?? (/A_/.test(text) ? 'audio in another format' : 'no audio track')}; Ogg and WebM files must hold Opus. ${CONVERT}`);
+  }
+  return { container: 'webm', durationMs: null };
+}
+
 /** Throws a WavError with what to do when the server would refuse this recording. */
 export function checkRecording(buffer) {
   if (buffer.length > MAX_BYTES) throw new WavError('The recording is too large (12 MB at most). Send at most one minute, mono if you can.');
-  const info = inspectWav(buffer);
-  if (info.durationMs < MIN_MS) throw new WavError('The recording is too short (half a second at least).');
-  if (info.durationMs > MAX_MS) throw new WavError('The recording is too long (60 seconds at most).');
+  const info = isOgg(buffer) ? inspectOgg(buffer) : isWebm(buffer) ? inspectWebm(buffer) : { container: 'wav', ...inspectWav(buffer) };
+  if (info.durationMs !== null && info.durationMs < MIN_MS) throw new WavError('The recording is too short (half a second at least).');
+  if (info.durationMs !== null && info.durationMs > MAX_MS) throw new WavError('The recording is too long (60 seconds at most).');
   return info;
 }

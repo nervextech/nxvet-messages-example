@@ -209,6 +209,11 @@ test('server: send text, a recording, and the same message twice', async () => {
   assert.equal(mock.calls('POST', '/staff-messages/audio').at(-1).rawBytes, Buffer.from(wav, 'base64').length, 'passed on to NxVET as raw bytes');
   const stereo = Buffer.from(tinyWav({ seconds: 1, channels: 2, format: 3, bits: 32, sampleRate: 48000 })).toString('base64');
   assert.equal((await call('POST', '/api/messages', { toGroupId: GROUP, audioBase64: stereo })).status, 200, 'stereo float is fine now');
+  const browser = fs.readFileSync(new URL('./fixtures/chrome-tone.webm', import.meta.url));
+  assert.equal((await call('POST', '/api/messages', { toUserId: MARIA, audioBase64: browser.toString('base64') })).status, 200, 'what Chrome records');
+  const passed = mock.calls('POST', '/staff-messages/audio').at(-1);
+  assert.equal(passed.headers['content-type'], 'audio/webm', 'passed on as WebM, not converted');
+  assert.equal(passed.rawBytes, browser.length);
   assert.equal((await call('POST', '/api/messages', { toName: 'Sam Patel', text: 'By name' })).status, 200);
   assert.equal(mock.state.messages.at(-1).toName, 'Sam Patel');
 });

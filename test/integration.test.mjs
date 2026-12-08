@@ -144,6 +144,17 @@ test('client: a recording that fails midway is sent again whole, with the same i
   assert.equal(server.state.sends, 1);
 });
 
+test('client: Opus in Ogg or WebM goes up as it is, with its own content type', async () => {
+  const c = client();
+  for (const [name, type] of [['tone-1_5s.ogg', 'audio/ogg'], ['chrome-tone.webm', 'audio/webm']]) {
+    const bytes = fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
+    await c.send({ toUserId: MARIA, wav: bytes });
+    const request = server.calls('POST', '/staff-messages/audio').at(-1);
+    assert.equal(request.headers['content-type'], type, name);
+    assert.equal(request.rawBytes, bytes.length, name);
+  }
+});
+
 test('client: the server refusing a send says so in its own words', async () => {
   await assert.rejects(client().send({ toName: 'Nobody', text: 'hi' }), (e) => e.status === 400 && /not on the staff list/.test(e.message));
 });
@@ -578,6 +589,18 @@ test('cli: send text to a person, a group and a check-in name', async () => {
   assert.equal(server.state.messages.at(-1).toName, 'Sam Patel');
   const again = JSON.parse((await cli('send', '--to', 'sam', '--text', 'Lunch?', '--id', 'fixed-1', '--json')).out);
   assert.equal(JSON.parse((await cli('send', '--to', 'sam', '--text', 'Lunch?', '--id', 'fixed-1', '--json')).out).messageId, again.messageId);
+});
+
+test('cli: send an Opus recording made by a browser or a tool', async () => {
+  const before = server.state.sends;
+  for (const name of ['tone-1_5s.ogg', 'tone-1_5s.webm', 'chrome-tone.webm']) {
+    const file = new URL(`./fixtures/${name}`, import.meta.url).pathname;
+    assert.equal((await cli('send', '--to', 'lopez', '--audio', file)).code, 0, name);
+  }
+  assert.equal(server.state.sends, before + 3);
+  const vorbis = await cli('send', '--to', 'lopez', '--audio', new URL('./fixtures/tone-vorbis.ogg', import.meta.url).pathname);
+  assert.equal(vorbis.code, 1);
+  assert.match(vorbis.err, /Vorbis/);
 });
 
 test('cli: send a recording, checked before it leaves', async () => {

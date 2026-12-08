@@ -305,8 +305,8 @@ async function record() {
     $('recording-time').textContent = '0:00';
     renderComposer(openConversation(), personFor(openConversation()));
     $('recording-stop').focus();
-    const { wav } = await recorder.done;
-    state.clip = { wav, url: URL.createObjectURL(new Blob([wav], { type: 'audio/wav' })) };
+    const { bytes, type } = await recorder.done;
+    state.clip = { bytes, url: URL.createObjectURL(new Blob([bytes], { type })) };
     $('clip-audio').src = state.clip.url;
   } catch (error) {
     if (error instanceof RecordingError && error.message) showSendError(error.message);
@@ -445,7 +445,7 @@ $('composer').addEventListener('submit', (e) => {
 $('record').addEventListener('click', record);
 $('recording-stop').addEventListener('click', () => stopRecording(false));
 $('recording-cancel').addEventListener('click', () => stopRecording(true));
-$('clip-send').addEventListener('click', () => { if (state.clip) send({ audioBase64: toBase64(state.clip.wav) }); });
+$('clip-send').addEventListener('click', () => { if (state.clip) send({ audioBase64: toBase64(state.clip.bytes) }); });
 $('clip-discard').addEventListener('click', () => { discardClip(); state.draftId = null; const c = openConversation(); if (c) { renderComposer(c, personFor(c)); $('text').focus(); } });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && state.openKey && !document.querySelector('dialog[open]') && window.matchMedia('(max-width: 47.5rem)').matches) close();

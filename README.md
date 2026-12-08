@@ -61,8 +61,9 @@ It runs on this computer only, and your API key stays here. Ctrl-C stops it.
 
 - **Conversations** with each person and group, the unread ones marked, and a search.
 - **Live**: a new message, and how far yours got ("Heard on their badge"), appear by themselves.
-- **Send** typed text or a recording made in the browser. Recordings are turned into the 16 kHz
-  mono WAV the API takes before they are sent.
+- **Send** typed text or a recording made in the browser. Chrome, Edge and Firefox record Opus at
+  32 kbit/s, which goes up as it is (about 4 KB a second); a browser that cannot record Opus (older
+  Safari records AAC) has its recording turned into a 16 kHz mono WAV first.
 - **Listen** to any message. Its audio is fetched only when you ask for it.
 - **Reach me without a badge** and **Badges** (check in and out) are one click each.
 
@@ -112,7 +113,7 @@ node bin/nxmsg.mjs listen --save-audio ./heard
 | `whoami` | Who the key acts as |
 | `people` | Who you can send to: people, groups, and who is on a badge now |
 | `send --to <name> --text "..."` | Typed text, spoken on their badge (300 characters at most) |
-| `send --to <name> --audio file.wav` | A recording: most uncompressed WAV files (8 to 32-bit or float, mono or stereo, 8 to 48 kHz), half a second to 60 seconds |
+| `send --to <name> --audio file.wav` | A recording: most uncompressed WAV files (8 to 32-bit or float, mono or stereo, 8 to 48 kHz), or Opus in an `.ogg`, `.opus` or `.webm` file; half a second to 60 seconds |
 | `inbox [--unread]` | Your messages, newest first |
 | `audio <id> [-o file.wav]` | Save a message's audio |
 | `read <id>... \| --all` | Mark messages as read |
@@ -152,16 +153,24 @@ Sending from a badge goes through the badge's voice agent. If the voice agent is
 
 ### Recordings
 
-`send --audio` takes most uncompressed WAV files: 8, 16, 24 or 32-bit, or float, 1 to 8 channels
-(the server mixes them to one, leaving out silent ones), 8 to 48 kHz, half a second to a minute,
-12 MB at most, whichever limit comes first. MP3, M4A, Ogg, FLAC and other compressed audio are
-named and refused before anything is uploaded; convert them with
+`send --audio` takes two kinds of file, half a second to a minute and 12 MB at most, whichever
+limit comes first:
+
+- most uncompressed WAV files: 8, 16, 24 or 32-bit, or float, 1 to 8 channels (the server mixes
+  them to one, leaving out silent ones), 8 to 48 kHz;
+- Opus in an Ogg or WebM file, mono or stereo: what a browser records, and what `opusenc` or
+  `ffmpeg -c:a libopus` write. About an eighth of the size of the same message as WAV.
+
+The file is sent with the content type its first bytes call for (`audio/wav`, `audio/ogg` or
+`audio/webm`). MP3, M4A, FLAC, and Vorbis inside Ogg or WebM are named and refused before anything
+is uploaded; convert them with
 
 ```bash
-ffmpeg -i in.m4a -ac 1 -ar 16000 -c:a pcm_s16le out.wav
+ffmpeg -i in.m4a -c:a libopus -b:a 24k out.ogg            # small
+ffmpeg -i in.m4a -ac 1 -ar 16000 -c:a pcm_s16le out.wav   # or WAV
 ```
 
-16 kHz mono 16-bit is the smallest that loses nothing: the badge plays 16 kHz.
+The badge plays 16 kHz mono, so neither loses anything it would play.
 
 ## Your own AI as a teammate
 
@@ -236,7 +245,7 @@ Good practice for any client of this API, and where to find it here:
 | Back off after failures (up to 60 seconds), honour `Retry-After`, stop for good on 401, 402, 403 | `src/stream.mjs`, `src/client.mjs` |
 | Fetch one message per notice (`GET …/staff-messages/{id}`), one request at a time | `src/feed.mjs` |
 | Give every send a `clientMessageId` and reuse it on every retry, so a retry can never ring a badge twice. A `409` means the first attempt is still running: ask again | `src/client.mjs` |
-| Check a recording before uploading it, by the same rules as the server | `src/wav.mjs` |
+| Check a recording before uploading it, by the same rules as the server, and send Opus as it was recorded | `src/wav.mjs`, `gui/public/audio.js` |
 | Send a recording as the raw request body, not base64 in JSON (a quarter smaller) | `src/client.mjs` |
 | A timeout on every request; retry only what is safe to repeat | `src/client.mjs` |
 | Fetch who you are and the staff list once, and reuse them | `src/client.mjs` |
