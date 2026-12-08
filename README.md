@@ -9,6 +9,8 @@ program can do what the **Messages** page of app.nx.vet does:
 - check in on a badge, or take messages without wearing one;
 - let your own AI (Claude Code by default) answer colleagues for you.
 
+![The assistant answering two colleagues](docs/assistant.png)
+
 It is plain Node.js with no dependencies: about 1,300 lines you can read in one sitting and copy
 from. Everyone named in this README and in the tests is fictional.
 
@@ -43,6 +45,8 @@ node bin/nxmsg.mjs inbox --unread
 node bin/nxmsg.mjs listen --save-audio ./heard
 ```
 
+![Sending a message and reading the inbox](docs/basics.png)
+
 | Command | What it does |
 |---|---|
 | `whoami` | Who the key acts as |
@@ -76,6 +80,8 @@ A program has two ways to be reached:
   instead. `listen`, `wait` and `assistant` turn this on while they run.
 
 Messages sent from the Messages page or the API reach you either way.
+
+![Checking in on a badge and turning presence on](docs/badges.png)
 
 Sending from a badge goes through the badge's voice agent. If the voice agent is off for the clinic or for that badge (Device Status), nothing said on it becomes a message; the badge still receives messages.
 
@@ -196,6 +202,8 @@ npm test
 
 73 tests, about 7 seconds, no network: the client, the stream, the assistant's rules and every
 command run against a stand-in server in `test/mock-server.mjs`.
+
+The images in this README are real runs of the commands against the tests' stand-in server.
 
 ## License
 

@@ -182,7 +182,7 @@ export async function run(argv, { stdout = process.stdout, stderr = process.stde
         const state = await client.listening();
         if (flags.json) json(state);
         else out(state.listening
-          ? `You take messages without a badge until ${time(state.expiresAtIso)}.`
+          ? `You take messages without a badge until ${time(state.expiresAtIso).replace(/\.$/, '')}.`
           : 'You get messages said on a badge only while you are checked in on one.');
         return 0;
       }
