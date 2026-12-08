@@ -1,0 +1,7 @@
+# The keys in test/ are made-up strings for the stand-in server; none is a real NxVET key.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "made-up keys in the tests"
+paths = ['''^test/''']
