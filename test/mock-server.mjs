@@ -100,7 +100,7 @@ export async function startMockServer() {
         }
       }
       state.streams.add(res);
-      req.on('close', () => state.streams.delete(res));
+      res.on('close', () => state.streams.delete(res)); // the response's close: the request's has already fired once its body was read
       return undefined;
     }
 

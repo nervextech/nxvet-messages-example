@@ -16,6 +16,9 @@ Run it as `node bin/nxmsg.mjs <command>`; add `--json` when you need to read the
 | Send a recording | `node bin/nxmsg.mjs send --to DVMs --audio message.wav` |
 | Check in on a badge, or out | `node bin/nxmsg.mjs check-in --badge "Room 1"` / `check-out --badge "Room 1"` |
 
+The person can also open the same thing in a browser with `node bin/nxmsg.mjs gui` (they run it;
+it stays open until they stop it).
+
 Rules:
 
 - A message rings a badge someone is wearing at work. Send one only when the person asked you to, and
