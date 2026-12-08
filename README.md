@@ -77,6 +77,8 @@ A program has two ways to be reached:
 
 Messages sent from the Messages page or the API reach you either way.
 
+Sending from a badge goes through the badge's voice agent. If the voice agent is off for the clinic or for that badge (Device Status), nothing said on it becomes a message; the badge still receives messages.
+
 ## Your own AI as a teammate
 
 ```bash
