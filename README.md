@@ -138,7 +138,11 @@ A program has two ways to be reached:
 
 - `check-in --badge "Room 1"`: the message plays on that badge, and is in your Messages;
 - `presence on`: for the next 12 hours a message said for you on a badge goes to your Messages
-  instead. `listen`, `wait` and `assistant` turn this on while they run.
+  instead. `listen`, `wait` and `assistant` turn this on while they run. If it was already on when
+  one of them (or the browser app) starts, they leave it on when they stop, so stopping one does
+  not cut off another. Presence is one switch per person: if the program that switched it on
+  stops first, it goes off, and the others switch it back on the next time their connection
+  renews (within about 30 minutes) or when you turn it on again.
 
 Messages sent from the Messages page or the API reach you either way.
 
@@ -261,7 +265,7 @@ The full reference is on [api.nx.vet](https://api.nx.vet).
 npm test
 ```
 
-95 tests, about 7 seconds, no network: the client, the stream, the assistant's rules, every
+98 tests, about 7 seconds, no network: the client, the stream, the assistant's rules, every
 command, and the browser app's logic and local server, run against a stand-in server in
 `test/mock-server.mjs`. The browser app's page itself was checked by hand in Chrome.
 
