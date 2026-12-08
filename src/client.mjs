@@ -7,6 +7,7 @@
 //     the server returns the first message instead of ringing a badge twice;
 //   - the caller's identity and the staff list are fetched once and reused.
 import crypto from 'node:crypto';
+import { contentTypeOf } from './wav.mjs';
 
 export class ApiError extends Error {
   constructor(status, message, { retryAfterMs = null, body = null } = {}) {
@@ -187,7 +188,7 @@ export class NxVetClient {
   }
 
   /**
-   * Send typed text (spoken on the badge) or a recording (a WAV file as a Buffer) to one
+   * Send typed text (spoken on the badge) or a recording (a WAV file, or Opus in Ogg or WebM, as a Buffer) to one
    * person (`toUserId`, or `toName` for a check-in name) or one group (`toGroupId`).
    * Always carries a clientMessageId, so a retry can never deliver it twice. Pass your own to
    * retry safely across calls (after a crash, say): the same id always means the same message.
@@ -197,7 +198,7 @@ export class NxVetClient {
     const path = `${await this._org()}/staff-messages`;
     // A recording goes as the request body itself: a quarter smaller than base64 in JSON.
     const result = wav
-      ? await this.request('POST', `${path}/audio`, { query: target, raw: { bytes: Buffer.from(wav), contentType: 'audio/wav' }, retry: true, retryConflict: true })
+      ? await this.request('POST', `${path}/audio`, { query: target, raw: { bytes: Buffer.from(wav), contentType: contentTypeOf(Buffer.from(wav)) }, retry: true, retryConflict: true })
       : await this.request('POST', path, { body: { ...target, text }, retry: true, retryConflict: true });
     return { ...result, clientMessageId };
   }

@@ -159,7 +159,7 @@ export async function startMockServer() {
     }
     if (path === `${base}/staff-messages/audio` && req.method === 'POST') {
       // The raw route: the recording is the body, the rest is in the query string.
-      if (!/^audio\/(wav|x-wav|wave)|^application\/octet-stream/.test(req.headers['content-type'] || '')) return json(res, 415, { message: 'Send audio/wav.' });
+      if (!/^audio\/(wav|x-wav|wave|ogg|opus|webm)|^application\/(octet-stream|ogg)/.test(req.headers['content-type'] || '')) return json(res, 415, { message: 'Send audio/wav, audio/ogg or audio/webm.' });
       const q = Object.fromEntries(url.searchParams);
       return handleSend(res, { toUserId: q.toUserId, toName: q.toName, toGroupId: q.toGroupId, clientMessageId: q.clientMessageId, audioBytes: rawBody.length, rawContentType: req.headers['content-type'] });
     }
