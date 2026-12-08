@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Messages · NxVET</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800&family=IBM+Plex+Sans:wght@400;600&display=swap">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <a class="skip" href="#thread">Skip to the conversation</a>
+
+  <header class="top">
+    <div class="brand">
+      <img src="/favicon.svg" alt="" width="36" height="36">
+      <div>
+        <p class="kicker">NxVET reference app</p>
+        <h1>Messages</h1>
+      </div>
+    </div>
+    <p id="who" class="who"></p>
+    <div class="top-actions">
+      <p id="status" class="status" role="status" data-state="connecting"><span class="dot" aria-hidden="true"></span><span id="status-text">Connecting</span></p>
+      <button id="presence" class="switch" type="button" role="switch" aria-checked="false" aria-describedby="presence-help" disabled>
+        <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+        <span>Reach me without a badge</span>
+      </button>
+      <button id="open-badges" class="button quiet" type="button">Badges</button>
+    </div>
+    <p id="presence-help" class="sr-only">When this is on, a message a colleague says for you on a badge goes to your Messages even though you wear none.</p>
+  </header>
+
+  <div id="banner" class="banner" role="alert" hidden>
+    <p id="banner-text"></p>
+    <button id="banner-retry" class="button" type="button">Try again</button>
+  </div>
+
+  <main class="layout" id="layout" data-view="list">
+    <nav class="list-pane" aria-label="Conversations">
+      <div class="list-head">
+        <h2>Conversations</h2>
+        <button id="new" class="button primary" type="button">New message</button>
+      </div>
+      <label class="sr-only" for="filter">Search conversations</label>
+      <input id="filter" class="field" type="search" placeholder="Search" autocomplete="off">
+      <ul id="conversations" class="conversations"></ul>
+      <p id="list-empty" class="empty" hidden></p>
+      <button id="older" class="button quiet wide" type="button" hidden>Load older messages</button>
+    </nav>
+
+    <section id="thread" class="thread-pane" aria-labelledby="thread-title">
+      <div id="nothing-open" class="nothing-open">
+        <p class="kicker">Nothing open</p>
+        <p>Choose a conversation, or start a new message.</p>
+      </div>
+      <div id="open-thread" class="open-thread" hidden>
+        <header class="thread-head">
+          <button id="back" class="button quiet back" type="button" aria-label="Back to conversations"><span aria-hidden="true">←</span></button>
+          <div>
+            <h2 id="thread-title" tabindex="-1"></h2>
+            <p id="thread-sub" class="sub"></p>
+          </div>
+        </header>
+        <ol id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Messages in this conversation" tabindex="0"></ol>
+        <form id="composer" class="composer" novalidate>
+          <p id="composer-note" class="composer-note" hidden></p>
+          <p id="composer-error" class="composer-error" role="alert" hidden></p>
+          <div id="recording" class="recording" hidden>
+            <span class="rec-dot" aria-hidden="true"></span>
+            <span id="recording-time" aria-live="off">0:00</span>
+            <span class="rec-hint">Recording. It stops by itself at one minute.</span>
+            <button id="recording-stop" class="button primary" type="button">Stop</button>
+            <button id="recording-cancel" class="button quiet" type="button">Cancel</button>
+          </div>
+          <div id="clip" class="clip" hidden>
+            <audio id="clip-audio" controls preload="metadata" aria-label="Your recording"></audio>
+            <button id="clip-send" class="button primary" type="button">Send recording</button>
+            <button id="clip-discard" class="button quiet" type="button">Discard</button>
+          </div>
+          <div id="typing" class="typing">
+            <label class="sr-only" for="text">Message</label>
+            <textarea id="text" class="field" rows="2" maxlength="300" placeholder="Type a message. It is spoken on their badge." aria-describedby="count"></textarea>
+            <div class="composer-row">
+              <span id="count" class="count">0 of 300</span>
+              <button id="record" class="button quiet" type="button">Record</button>
+              <button id="send" class="button primary" type="submit" disabled>Send</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="picker" class="dialog" aria-labelledby="picker-title">
+    <form method="dialog" class="dialog-head">
+      <h2 id="picker-title">New message</h2>
+      <button class="button quiet" type="submit" aria-label="Close">Close</button>
+    </form>
+    <label for="picker-filter">Who is it for?</label>
+    <input id="picker-filter" class="field" type="search" placeholder="A name or a group" autocomplete="off">
+    <ul id="picker-list" class="choices"></ul>
+    <p id="picker-empty" class="empty" hidden>Nobody fits that.</p>
+  </dialog>
+
+  <dialog id="badges" class="dialog" aria-labelledby="badges-title">
+    <form method="dialog" class="dialog-head">
+      <h2 id="badges-title">Badges</h2>
+      <button class="button quiet" type="submit" aria-label="Close">Close</button>
+    </form>
+    <p class="sub">Check in on a badge and messages for you play there.</p>
+    <p id="badges-error" class="composer-error" role="alert" hidden></p>
+    <ul id="badges-list" class="choices"></ul>
+    <p id="badges-empty" class="empty" hidden></p>
+  </dialog>
+
+  <p id="toast" class="toast" role="status" aria-live="polite"></p>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

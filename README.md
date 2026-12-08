@@ -9,10 +9,12 @@ program can do what the **Messages** page of app.nx.vet does:
 - check in on a badge, or take messages without wearing one;
 - let your own AI (Claude Code by default) answer colleagues for you.
 
+It comes as a command line and as a small app in your browser. Both use the same client code.
+
 ![The assistant answering two colleagues](docs/assistant.png)
 
-It is plain Node.js with no dependencies: about 1,300 lines you can read in one sitting and copy
-from. Everyone named in this README and in the tests is fictional.
+It is plain Node.js with no dependencies and no build step, in files short enough to read in one
+sitting and copy from. Everyone named in this README and in the tests is fictional.
 
 ## What you need
 
@@ -34,6 +36,64 @@ node bin/nxmsg.mjs whoami
 ```
 Alex Rivera at Example Veterinary Hospital
 ```
+
+## Try it without an account
+
+```bash
+npm run demo
+```
+
+This opens the browser app against the tests' stand-in server, with a fictional clinic. What you
+send is "heard" two seconds later and one colleague answers. Nothing reaches NxVET.
+
+## The browser app
+
+```bash
+node bin/nxmsg.mjs gui          # or: npm run gui
+```
+
+```
+Messages for Example Veterinary Hospital: http://127.0.0.1:8787
+It runs on this computer only, and your API key stays here. Ctrl-C stops it.
+```
+
+![The browser app: conversations on the left, a thread and the composer on the right](docs/gui-desktop.png)
+
+- **Conversations** with each person and group, the unread ones marked, and a search.
+- **Live**: a new message, and how far yours got ("Heard on their badge"), appear by themselves.
+- **Send** typed text or a recording made in the browser. Recordings are turned into the 16 kHz
+  mono WAV the API takes before they are sent.
+- **Listen** to any message. Its audio is fetched only when you ask for it.
+- **Reach me without a badge** and **Badges** (check in and out) are one click each.
+
+On a narrow window it shows one pane at a time:
+
+![The same app in a narrow window: the list, then one conversation](docs/gui-narrow.png)
+
+### How it is built
+
+There is no framework and no build step: `gui/server.mjs` and four files in `gui/public/`.
+
+| Choice | Why |
+|---|---|
+| A small server on your computer makes the API calls | Your API key never reaches the browser |
+| It listens on `127.0.0.1` only, checks the `Host` header, and requires its own session cookie and origin | A web page on another site cannot use it, even one that points a domain name at your computer |
+| A strict Content-Security-Policy, and other people's words are written as text, never as HTML | A message cannot run code in the page |
+| One event stream to NxVET for every open tab, closed 30 seconds after the last tab | Tabs are cheap; NxVET sees one connection |
+| A burst of notices about one message is one request | "Sent" and "delivered" arrive together |
+| Each draft has one `clientMessageId`, reused when you press Send again | A retry after an error cannot ring a badge twice |
+| A conversation is marked read only while you are looking at it | A background tab does not hide what you have not seen |
+
+### Accessibility
+
+- Works with the keyboard alone: a skip link, a visible focus ring, focus moves to a conversation
+  when you open it and back when you leave it, and Enter sends.
+- For screen readers: landmarks and headings, a live region for new messages and results, every
+  control named, and states in words ("Missed on their badge"), not in colour alone.
+- Text is at least 13 px with a contrast of 4.5:1 or more, and every control is at least 44 px
+  tall. Measured on the rendered page, not assumed.
+- It reflows down to a narrow window with no sideways scrolling, and respects the "reduce motion"
+  and high-contrast settings.
 
 ## Use it
 
@@ -63,6 +123,7 @@ node bin/nxmsg.mjs listen --save-audio ./heard
 | `check-out --badge <name>` | Check out |
 | `presence [on\|off]` | Take messages said on a badge without wearing one |
 | `assistant` | Answer messages for you with your own AI |
+| `gui [--port 8787] [--no-open]` | The same in your browser |
 
 `--to` takes a full name, a first or last name, a group name or an id. If it fits more than one
 person the command stops and lists them: a message never goes to a guess. Add `--json` to any
@@ -151,7 +212,7 @@ Good practice for any client of this API, and where to find it here:
 
 | Practice | Where |
 |---|---|
-| One event stream per process; never poll the inbox | `src/stream.mjs`, `src/feed.mjs` |
+| One event stream per process, shared by everything that listens; never poll the inbox | `src/stream.mjs`, `src/feed.mjs`, `gui/server.mjs` |
 | Resume with `Last-Event-ID` after every disconnect | `src/stream.mjs` |
 | List unread once on every connect and on `reset`, so nothing depends on a single notice | `src/feed.mjs` |
 | The server ends streams after about 30 minutes: reconnect after a short random pause | `src/stream.mjs` |
@@ -200,8 +261,9 @@ The full reference is on [api.nx.vet](https://api.nx.vet).
 npm test
 ```
 
-73 tests, about 7 seconds, no network: the client, the stream, the assistant's rules and every
-command run against a stand-in server in `test/mock-server.mjs`.
+95 tests, about 7 seconds, no network: the client, the stream, the assistant's rules, every
+command, and the browser app's logic and local server, run against a stand-in server in
+`test/mock-server.mjs`. The browser app's page itself was checked by hand in Chrome.
 
 The images in this README are real runs of the commands against the tests' stand-in server.
 

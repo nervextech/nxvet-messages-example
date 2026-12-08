@@ -24,6 +24,7 @@ export const HELP = `nxmsg: staff messages on NxVET and Extero badges, from the 
   nxmsg check-out --badge <name>
   nxmsg presence [on|off] [--minutes 720]    take messages said on a badge without wearing one
   nxmsg assistant [--groups] [--dry-run]     answer messages for you with your own AI (Claude Code)
+  nxmsg gui [--port 8787] [--no-open]        the same in your browser: conversations, live updates, recording
 
 listen, wait and assistant turn presence on while they run, so a colleague's "Hey <you>, ..." on a
 badge reaches you even though you wear none (--no-presence leaves it alone).
@@ -50,7 +51,7 @@ export function parseArgs(argv, { booleans = [] } = {}) {
   return { flags, rest };
 }
 
-const BOOLEANS = ['json', 'unread', 'all', 'peek', 'groups', 'dryRun', 'help', 'everyone', 'keepUnread', 'noPresence'];
+const BOOLEANS = ['json', 'unread', 'all', 'peek', 'groups', 'dryRun', 'help', 'everyone', 'keepUnread', 'noPresence', 'noOpen'];
 
 const time = (iso) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const seconds = (ms) => `${Math.max(1, Math.round(ms / 1000))}s`;
@@ -191,6 +192,8 @@ export async function run(argv, { stdout = process.stdout, stderr = process.stde
         return await follow(command, { client, flags, out, json, stderr, signal });
       case 'assistant':
         return await assistant({ client, flags, out, stderr, env, signal });
+      case 'gui':
+        return await gui({ client, flags, out, stderr, signal });
       default:
         throw new UsageError(`Unknown command "${command}". Run nxmsg help.`);
     }
@@ -311,4 +314,37 @@ async function assistant({ client, flags, out, stderr, env, signal }) {
   if (presence) await client.stopListening().catch(() => {});
   out(`Answered ${bot.stats.answered}, left ${bot.stats.skipped}, failed ${bot.stats.failed}.`);
   return code;
+}
+
+/** Opens a URL in the person's browser. No shell is involved, and failing to open is not an error. */
+export function openInBrowser(url, { platform = process.platform, spawnFn = null } = {}) {
+  const [command, args] = platform === 'darwin' ? ['open', [url]] : platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
+  return import('node:child_process').then(({ spawn }) => {
+    const child = (spawnFn || spawn)(command, args, { stdio: 'ignore', detached: true });
+    child.on?.('error', () => {});
+    child.unref?.();
+  }).catch(() => {});
+}
+
+async function gui({ client, flags, out, stderr, signal }) {
+  const { createGuiServer } = await import('../gui/server.mjs');
+  const me = await client.me(); // fail here, with a clear message, if the key is wrong
+  const port = flags.port === undefined ? 8787 : Number(flags.port);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError('--port must be a number from 0 to 65535.');
+  let server;
+  try {
+    server = await createGuiServer({ client, port, log: (line) => stderr.write(`${line}\n`) });
+  } catch (error) {
+    if (error?.code === 'EADDRINUSE') throw new UsageError(`Port ${port} is in use. Is the app already running? Try --port ${port + 1}.`);
+    throw error;
+  }
+  out(`Messages for ${me.organizationName}: ${server.url}`);
+  out('It runs on this computer only, and your API key stays here. Ctrl-C stops it.');
+  if (!flags.noOpen) await openInBrowser(server.url);
+  await new Promise((resolve) => {
+    if (signal) signal.addEventListener('abort', resolve, { once: true });
+    else { process.once('SIGINT', resolve); process.once('SIGTERM', resolve); }
+  });
+  await server.close();
+  return 0;
 }
