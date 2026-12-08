@@ -10,14 +10,19 @@ export const MARIA = '33333333-3333-4333-8333-333333333333';
 export const GROUP = '44444444-4444-4444-8444-444444444444';
 export const BADGE = '55555555-5555-4555-8555-555555555555';
 
-export function tinyWav({ seconds = 1, sampleRate = 16000, channels = 1, bits = 16 } = {}) {
-  const dataBytes = Math.floor(seconds * sampleRate) * channels * (bits / 8);
-  const b = Buffer.alloc(44 + dataBytes);
-  b.write('RIFF', 0); b.writeUInt32LE(36 + dataBytes, 4); b.write('WAVE', 8);
-  b.write('fmt ', 12); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(channels, 22);
-  b.writeUInt32LE(sampleRate, 24); b.writeUInt32LE(sampleRate * channels * (bits / 8), 28);
-  b.writeUInt16LE(channels * (bits / 8), 32); b.writeUInt16LE(bits, 34);
-  b.write('data', 36); b.writeUInt32LE(dataBytes, 40);
+/** A silent WAV file. `format` 1 is integer PCM, 3 float, 7 μ-law; `extensible` writes the 40-byte header. */
+export function tinyWav({ seconds = 1, sampleRate = 16000, channels = 1, bits = 16, format = 1, extensible = false, blockAlign = null } = {}) {
+  const frameBytes = channels * Math.max(1, Math.floor(bits / 8));
+  const dataBytes = Math.floor(seconds * sampleRate) * frameBytes;
+  const fmtSize = extensible ? 40 : 16;
+  const b = Buffer.alloc(12 + 8 + fmtSize + 8 + dataBytes);
+  b.write('RIFF', 0); b.writeUInt32LE(b.length - 8, 4); b.write('WAVE', 8);
+  b.write('fmt ', 12); b.writeUInt32LE(fmtSize, 16); b.writeUInt16LE(extensible ? 0xfffe : format, 20); b.writeUInt16LE(channels, 22);
+  b.writeUInt32LE(sampleRate, 24); b.writeUInt32LE(sampleRate * frameBytes, 28);
+  b.writeUInt16LE(blockAlign ?? frameBytes, 32); b.writeUInt16LE(bits, 34);
+  if (extensible) { b.writeUInt16LE(22, 36); b.writeUInt16LE(bits, 38); b.writeUInt16LE(format, 44); }
+  const data = 20 + fmtSize;
+  b.write('data', data); b.writeUInt32LE(dataBytes, data + 4);
   return b;
 }
 
@@ -74,12 +79,32 @@ export async function startMockServer() {
     return event;
   }
 
+  function handleSend(res, body) {
+      if (body.clientMessageId && state.byClientId.has(body.clientMessageId)) {
+        return json(res, 200, { ...state.byClientId.get(body.clientMessageId), duplicate: true });
+      }
+      if (state.sends >= state.sendLimit) return json(res, 429, undefined, { 'retry-after': '0' });
+      if (body.toName === 'Nobody') { res.writeHead(400); return res.end('That person is not on the staff list any more. Reload and try again.'); }
+      state.sends++;
+      const m = addMessage({
+        source: 'api', fromUserId: ME, fromName: 'Alex Rivera', fromDeviceName: null,
+        toKind: body.toGroupId ? 'group' : 'person', toUserId: body.toUserId ?? null, toGroupId: body.toGroupId ?? null,
+        toName: body.toName ?? (body.toGroupId ? 'DVMs' : 'Maria Lopez'), text: body.text ?? null,
+        durationMs: body.audioBytes || body.audioBase64 ? 1000 : 1500, audioBytes: body.audioBytes ?? (body.audioBase64 ? Buffer.from(body.audioBase64, 'base64').length : 0),
+        recipients: [{ userId: body.toUserId ?? null, name: body.toName ?? 'Maria Lopez', state: 'sending' }],
+      });
+      const result = { messageId: m.id, summary: `Message sent to ${m.toName}.`, reached: 1, total: 1, duplicate: false };
+      if (body.clientMessageId) state.byClientId.set(body.clientMessageId, result);
+      return json(res, 200, result);
+  }
+
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const path = url.pathname;
-    let raw = '';
-    for await (const chunk of req) raw += chunk;
-    const body = raw ? JSON.parse(raw) : null;
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const rawBody = Buffer.concat(chunks);
+    const body = /json/.test(req.headers['content-type'] || '') && rawBody.length ? JSON.parse(rawBody.toString('utf8')) : null;
     if (req.headers.authorization !== `Bearer ${KEY}`) return json(res, 401, { error: 'Invalid or revoked API key' });
 
     if (path === `/api/organizations/${ORG}/stream`) {
@@ -104,7 +129,7 @@ export async function startMockServer() {
       return undefined;
     }
 
-    state.requests.push({ method: req.method, path: path + url.search, headers: req.headers, body });
+    state.requests.push({ method: req.method, path: path + url.search, headers: req.headers, body, rawBytes: rawBody.length });
     if (state.failNext.length) {
       const status = state.failNext.shift();
       if (status === 'drop') return req.socket.destroy();
@@ -132,23 +157,14 @@ export async function startMockServer() {
       const limit = Number(url.searchParams.get('limit')) || 50;
       return json(res, 200, { messages: list.slice(0, limit), unreadCount: state.messages.map(view).filter((m) => m.unread).length, nextBefore: null });
     }
+    if (path === `${base}/staff-messages/audio` && req.method === 'POST') {
+      // The raw route: the recording is the body, the rest is in the query string.
+      if (!/^audio\/(wav|x-wav|wave)|^application\/octet-stream/.test(req.headers['content-type'] || '')) return json(res, 415, { message: 'Send audio/wav.' });
+      const q = Object.fromEntries(url.searchParams);
+      return handleSend(res, { toUserId: q.toUserId, toName: q.toName, toGroupId: q.toGroupId, clientMessageId: q.clientMessageId, audioBytes: rawBody.length, rawContentType: req.headers['content-type'] });
+    }
     if (path === `${base}/staff-messages` && req.method === 'POST') {
-      if (body.clientMessageId && state.byClientId.has(body.clientMessageId)) {
-        return json(res, 200, { ...state.byClientId.get(body.clientMessageId), duplicate: true });
-      }
-      if (state.sends >= state.sendLimit) return json(res, 429, undefined, { 'retry-after': '0' });
-      if (body.toName === 'Nobody') { res.writeHead(400); return res.end('That person is not on the staff list any more. Reload and try again.'); }
-      state.sends++;
-      const m = addMessage({
-        source: 'api', fromUserId: ME, fromName: 'Alex Rivera', fromDeviceName: null,
-        toKind: body.toGroupId ? 'group' : 'person', toUserId: body.toUserId ?? null, toGroupId: body.toGroupId ?? null,
-        toName: body.toName ?? (body.toGroupId ? 'DVMs' : 'Maria Lopez'), text: body.text ?? null,
-        durationMs: body.audioBase64 ? 1000 : 1500, audioBytes: body.audioBase64 ? Buffer.from(body.audioBase64, 'base64').length : 0,
-        recipients: [{ userId: body.toUserId ?? null, name: body.toName ?? 'Maria Lopez', state: 'sending' }],
-      });
-      const result = { messageId: m.id, summary: `Message sent to ${m.toName}.`, reached: 1, total: 1, duplicate: false };
-      if (body.clientMessageId) state.byClientId.set(body.clientMessageId, result);
-      return json(res, 200, result);
+      return handleSend(res, body);
     }
     if (path === `${base}/staff-messages/unread-count`) {
       return json(res, 200, { unreadCount: state.messages.map(view).filter((m) => m.unread).length });

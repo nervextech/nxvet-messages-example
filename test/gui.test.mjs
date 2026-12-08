@@ -89,7 +89,7 @@ test('logic: a recording becomes a WAV the API takes', () => {
   const samples = new Float32Array(16000).map((_, i) => Math.sin(i / 10) * 0.5);
   samples[0] = 2; samples[1] = -2; // out of range is clipped, not wrapped
   const wav = logic.encodeWav(samples, 16000);
-  assert.deepEqual(inspectWav(Buffer.from(wav)), { sampleRate: 16000, channels: 1, bitsPerSample: 16, durationMs: 1000 });
+  assert.deepEqual(inspectWav(Buffer.from(wav)), { sampleRate: 16000, channels: 1, bitsPerSample: 16, float: false, durationMs: 1000 });
   const view = new DataView(wav.buffer);
   assert.deepEqual([view.getInt16(44, true), view.getInt16(46, true)], [32767, -32768]);
   assert.equal(Buffer.from(logic.toBase64(new Uint8Array(100_000).map((_, i) => i % 251)), 'base64').length, 100_000);
@@ -206,6 +206,9 @@ test('server: send text, a recording, and the same message twice', async () => {
   const wav = Buffer.from(tinyWav({ seconds: 2 })).toString('base64');
   assert.equal((await call('POST', '/api/messages', { toGroupId: GROUP, audioBase64: wav })).status, 200);
   assert.ok(mock.state.messages.at(-1).audioBytes > 60_000);
+  assert.equal(mock.calls('POST', '/staff-messages/audio').at(-1).rawBytes, Buffer.from(wav, 'base64').length, 'passed on to NxVET as raw bytes');
+  const stereo = Buffer.from(tinyWav({ seconds: 1, channels: 2, format: 3, bits: 32, sampleRate: 48000 })).toString('base64');
+  assert.equal((await call('POST', '/api/messages', { toGroupId: GROUP, audioBase64: stereo })).status, 200, 'stereo float is fine now');
   assert.equal((await call('POST', '/api/messages', { toName: 'Sam Patel', text: 'By name' })).status, 200);
   assert.equal(mock.state.messages.at(-1).toName, 'Sam Patel');
 });
@@ -222,7 +225,7 @@ test('server: what cannot be sent is refused here, with the reason', async () =>
   await refuse({ toUserId: MARIA, text: '   ' }, /Type a message or record one/);
   await refuse({ toUserId: MARIA, text: 'x'.repeat(301) }, /300 characters/);
   await refuse({ toUserId: MARIA, audioBase64: 'not base64!' }, /could not be read/);
-  await refuse({ toUserId: MARIA, audioBase64: Buffer.from(tinyWav({ channels: 2 })).toString('base64') }, /must be mono/);
+  await refuse({ toUserId: MARIA, audioBase64: Buffer.from(tinyWav({ format: 7, bits: 8 })).toString('base64') }, /μ-law/);
   await refuse({ toUserId: MARIA, audioBase64: Buffer.from(tinyWav({ seconds: 0.1 })).toString('base64') }, /too short/);
   assert.equal(mock.state.sends, before, 'nothing reached NxVET');
   assert.equal((await fetch(`${gui.url}/api/messages`, { method: 'POST', body: '{"toUserId":', headers: { cookie, origin: gui.url, 'content-type': 'application/json' } })).status, 400);
