@@ -1,7 +1,7 @@
 // Checks a recording before it is uploaded, so a file the server would refuse never leaves the
 // computer. It accepts exactly what the server accepts: a WAV file of integer PCM (8, 16, 24 or 32
 // bits) or float (32 or 64 bits), with the plain or the "extensible" header, 1 to 8 channels
-// (the server mixes them to one), 8 to 192 kHz, 0.5 to 60 seconds, 12 MB at most.
+// (the server mixes them to one), 8 to 48 kHz, 0.5 to 60 seconds, 12 MB at most.
 
 export class WavError extends Error {}
 
@@ -15,10 +15,23 @@ const EXTENSIBLE = 0xfffe;
 const CONVERT = 'Convert it with: ffmpeg -i in.m4a -ac 1 -ar 16000 -c:a pcm_s16le out.wav';
 const COMPRESSED = { 2: 'ADPCM', 0x11: 'ADPCM', 6: 'A-law', 7: 'μ-law', 0x50: 'MP3', 0x55: 'MP3' };
 
+/** What kind of audio file this is, by its first bytes, when it is a common one. */
+function sniff(b) {
+  const ascii = (at, text) => b.length >= at + text.length && b.toString('latin1', at, at + text.length) === text;
+  if (ascii(0, 'ID3') || (b.length >= 2 && b[0] === 0xff && (b[1] & 0xe0) === 0xe0)) return 'an MP3 file';
+  if (ascii(4, 'ftyp')) return 'an M4A or MP4 file (AAC)';
+  if (ascii(0, 'OggS')) return 'an Ogg file';
+  if (ascii(0, 'fLaC')) return 'a FLAC file';
+  if (b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'a WebM file';
+  if (ascii(0, 'RF64')) return 'an RF64 file (a WAV over 4 GB)';
+  return null;
+}
+
 /** Reads a WAV header: `{ sampleRate, channels, bitsPerSample, float, durationMs }`. Throws a WavError. */
 export function inspectWav(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 12 || buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WAVE') {
-    throw new WavError(`That is not a WAV file. ${CONVERT}`);
+    const kind = Buffer.isBuffer(buffer) ? sniff(buffer) : null;
+    throw new WavError(`That is ${kind ? `${kind}, not a WAV file` : 'not a WAV file'}. ${CONVERT}`);
   }
   let offset = 12;
   let format = null;
@@ -58,7 +71,7 @@ export function inspectWav(buffer) {
   if (tag === PCM && ![8, 16, 24, 32].includes(bitsPerSample)) throw new WavError(`${bitsPerSample}-bit audio is not supported. ${CONVERT}`);
   if (tag === FLOAT && ![32, 64].includes(bitsPerSample)) throw new WavError(`${bitsPerSample}-bit float audio is not supported. ${CONVERT}`);
   if (channels < 1 || channels > 8) throw new WavError(`The recording has ${channels} channels; 1 to 8 are accepted.`);
-  if (sampleRate < 8000 || sampleRate > 192000) throw new WavError(`A sample rate of ${sampleRate} Hz is not supported (8 to 192 kHz).`);
+  if (sampleRate < 8000 || sampleRate > 48000) throw new WavError(`A sample rate of ${sampleRate} Hz is not supported (8 to 48 kHz). ${CONVERT}`);
   const frameBytes = (bitsPerSample / 8) * channels;
   if (blockAlign !== frameBytes) throw new WavError('That WAV file is damaged.');
   if (dataBytes === null || Math.floor(dataBytes / frameBytes) === 0) throw new WavError('That WAV file has no audio in it.');

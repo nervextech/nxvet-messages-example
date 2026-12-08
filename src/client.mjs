@@ -195,7 +195,7 @@ export class NxVetClient {
   async send({ toUserId, toName, toGroupId, text, wav, clientMessageId = crypto.randomUUID() }) {
     const target = { toUserId, toName, toGroupId, clientMessageId };
     const path = `${await this._org()}/staff-messages`;
-    // A recording goes as the request body itself: a third smaller than base64 in JSON.
+    // A recording goes as the request body itself: a quarter smaller than base64 in JSON.
     const result = wav
       ? await this.request('POST', `${path}/audio`, { query: target, raw: { bytes: Buffer.from(wav), contentType: 'audio/wav' }, retry: true, retryConflict: true })
       : await this.request('POST', path, { body: { ...target, text }, retry: true, retryConflict: true });

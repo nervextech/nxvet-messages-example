@@ -142,7 +142,7 @@ test('wav: the formats the server takes are taken here too', () => {
     [{ extensible: true, format: 3, bits: 32, channels: 2 }, { float: true }],
     [{ channels: 6, bits: 24, sampleRate: 48000 }, { channels: 6 }],
     [{ sampleRate: 8000 }, { sampleRate: 8000 }],
-    [{ sampleRate: 192000 }, { sampleRate: 192000 }],
+    [{ sampleRate: 48000 }, { sampleRate: 48000 }],
   ]) {
     const info = checkRecording(tinyWav({ seconds: 1, ...options }));
     assert.equal(info.durationMs, 1000, JSON.stringify(options));
@@ -163,10 +163,15 @@ test('wav: what the server would refuse is refused here, with what to do', () =>
   assert.throws(() => checkRecording(tinyWav({ format: 3, bits: 16 })), /16-bit float/);
   assert.throws(() => checkRecording(tinyWav({ channels: 9, seconds: 0.6 })), /9 channels/);
   assert.throws(() => checkRecording(tinyWav({ sampleRate: 7999 })), /7999 Hz/);
-  assert.throws(() => checkRecording(tinyWav({ sampleRate: 192001, seconds: 0.6 })), /192001 Hz/);
+  assert.throws(() => checkRecording(tinyWav({ sampleRate: 48001, seconds: 0.6 })), /48001 Hz.*8 to 48 kHz.*ffmpeg/);
+  assert.throws(() => checkRecording(tinyWav({ sampleRate: 96000, seconds: 0.6 })), /96000 Hz/);
   assert.throws(() => checkRecording(tinyWav({ channels: 2, blockAlign: 3 })), /damaged/);
   assert.throws(() => checkRecording(tinyWav({ seconds: 0 })), /no audio/);
-  assert.throws(() => checkRecording(Buffer.from('ID3 this is an mp3 file, not a wav')), /not a WAV file/);
+  for (const [start, kind] of [['ID3\u0004 mp3', 'an MP3 file'], ['\u0000\u0000\u0000\u0020ftypM4A m4a', 'an M4A or MP4 file \\(AAC\\)'],
+    ['OggS ogg', 'an Ogg file'], ['fLaC flac', 'a FLAC file'], ['\u001a\u0045\u00df\u00a3 webm', 'a WebM file']]) {
+    assert.throws(() => checkRecording(Buffer.from(start, 'latin1')), new RegExp(`That is ${kind}, not a WAV file\\. Convert it with: ffmpeg`));
+  }
+  assert.throws(() => checkRecording(Buffer.from('just some text, nothing audio')), /That is not a WAV file\. Convert/);
   assert.throws(() => checkRecording(Buffer.alloc(13 * 1024 * 1024)), /too large/);
   assert.throws(() => checkRecording(tinyWav().subarray(0, 36)), WavError);
 });

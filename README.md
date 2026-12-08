@@ -112,7 +112,7 @@ node bin/nxmsg.mjs listen --save-audio ./heard
 | `whoami` | Who the key acts as |
 | `people` | Who you can send to: people, groups, and who is on a badge now |
 | `send --to <name> --text "..."` | Typed text, spoken on their badge (300 characters at most) |
-| `send --to <name> --audio file.wav` | A recording: any uncompressed WAV (8 to 32-bit or float, mono or stereo, 8 to 192 kHz), half a second to 60 seconds |
+| `send --to <name> --audio file.wav` | A recording: most uncompressed WAV files (8 to 32-bit or float, mono or stereo, 8 to 48 kHz), half a second to 60 seconds |
 | `inbox [--unread]` | Your messages, newest first |
 | `audio <id> [-o file.wav]` | Save a message's audio |
 | `read <id>... \| --all` | Mark messages as read |
@@ -152,9 +152,10 @@ Sending from a badge goes through the badge's voice agent. If the voice agent is
 
 ### Recordings
 
-`send --audio` takes any uncompressed WAV: 8, 16, 24 or 32-bit, or float, mono or stereo (the
-server mixes it to one channel), 8 to 192 kHz, half a second to a minute, 12 MB at most. MP3, M4A
-and other compressed audio are refused before anything is uploaded; convert them with
+`send --audio` takes most uncompressed WAV files: 8, 16, 24 or 32-bit, or float, 1 to 8 channels
+(the server mixes them to one, leaving out silent ones), 8 to 48 kHz, half a second to a minute,
+12 MB at most, whichever limit comes first. MP3, M4A, Ogg, FLAC and other compressed audio are
+named and refused before anything is uploaded; convert them with
 
 ```bash
 ffmpeg -i in.m4a -ac 1 -ar 16000 -c:a pcm_s16le out.wav
@@ -236,7 +237,7 @@ Good practice for any client of this API, and where to find it here:
 | Fetch one message per notice (`GET …/staff-messages/{id}`), one request at a time | `src/feed.mjs` |
 | Give every send a `clientMessageId` and reuse it on every retry, so a retry can never ring a badge twice. A `409` means the first attempt is still running: ask again | `src/client.mjs` |
 | Check a recording before uploading it, by the same rules as the server | `src/wav.mjs` |
-| Send a recording as the raw request body, not base64 in JSON (a third smaller) | `src/client.mjs` |
+| Send a recording as the raw request body, not base64 in JSON (a quarter smaller) | `src/client.mjs` |
 | A timeout on every request; retry only what is safe to repeat | `src/client.mjs` |
 | Fetch who you are and the staff list once, and reuse them | `src/client.mjs` |
 
