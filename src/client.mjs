@@ -85,7 +85,7 @@ export class NxVetClient {
    * unknown (a timeout, a dropped connection, a 5xx): true for reads, and for writes that the
    * server treats as the same request.
    */
-  async request(method, path, { query, body, binary = false, retry = method === 'GET', signal } = {}) {
+  async request(method, path, { query, body, binary = false, retry = method === 'GET', retryConflict = false, signal } = {}) {
     const url = new URL(this.baseUrl + path);
     for (const [k, v] of Object.entries(query || {})) if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
     const headers = { ...this.authHeaders(), accept: binary ? 'audio/wav' : 'application/json' };
@@ -116,7 +116,10 @@ export class NxVetClient {
       const text = await response.text().catch(() => '');
       const wait = retryAfterMs(response.headers.get('retry-after'));
       // A 429 was refused before anything happened, so it is always safe to send again.
-      const mayRetry = RETRYABLE.has(response.status) && (retry || response.status === 429) && attempt < this.maxRetries;
+      // 409 on a send: another request with the same clientMessageId is still running. Asking again
+      // returns that request's message once it has finished.
+      const retryable = RETRYABLE.has(response.status) || (retryConflict && response.status === 409);
+      const mayRetry = retryable && (retry || response.status === 429) && attempt < this.maxRetries;
       // Never sit on a long Retry-After inside a request: hand it to the caller to decide.
       if (!mayRetry || (wait !== null && wait > 15_000)) {
         throw new ApiError(response.status, explain(response.status, text), { retryAfterMs: wait, body: text });
@@ -182,13 +185,14 @@ export class NxVetClient {
   /**
    * Send typed text (spoken on the badge) or a recording (a PCM16 mono WAV as a Buffer) to one
    * person (`toUserId`, or `toName` for a check-in name) or one group (`toGroupId`).
-   * Always carries a clientMessageId, so a retry can never deliver it twice.
+   * Always carries a clientMessageId, so a retry can never deliver it twice. Pass your own to
+   * retry safely across calls (after a crash, say): the same id always means the same message.
    */
   async send({ toUserId, toName, toGroupId, text, wav, clientMessageId = crypto.randomUUID() }) {
     const body = { toUserId, toName, toGroupId, clientMessageId };
     if (wav) body.audioBase64 = Buffer.from(wav).toString('base64');
     else body.text = text;
-    const result = await this.request('POST', `${await this._org()}/staff-messages`, { body, retry: true, });
+    const result = await this.request('POST', `${await this._org()}/staff-messages`, { body, retry: true, retryConflict: true });
     return { ...result, clientMessageId };
   }
 

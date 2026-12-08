@@ -102,6 +102,17 @@ test('client: a send that fails midway is retried with the same id and delivered
   assert.equal(server.state.sends, 1, 'the badge rings once');
 });
 
+test('client: while another request is sending the same id, it waits and gets that message', async () => {
+  const c = client();
+  await c.me();
+  server.state.failNext = [409, 409];
+  const result = await c.send({ toUserId: MARIA, text: 'Once', clientMessageId: 'overlap-1' });
+  assert.equal(result.summary, 'Message sent to Maria Lopez.');
+  assert.equal(server.state.sends, 1);
+  server.state.failNext = [409];
+  await assert.rejects(c.unreadCount(), (e) => e.status === 409, 'a conflict on anything else is not retried');
+});
+
 test('client: a recording goes up as base64, a message comes back with its audio', async () => {
   const c = client();
   const wav = tinyWav({ seconds: 1 });
@@ -287,6 +298,23 @@ test('feed: unread messages at start-up, then new ones as they are sent, each on
   await feed.idle();
   assert.equal(got.length, 2);
   assert.equal(server.calls('GET', `/staff-messages/${live.id}`).length, 1, 'one fetch per message');
+});
+
+test('feed: every reconnect lists the unread ones once, so a message no notice announced still arrives', async () => {
+  const { feed, got } = feedOf(client());
+  await feed.start();
+  await until(() => server.state.streams.size === 1);
+  await feed.idle();
+  const lists = () => server.calls('GET', 'unreadOnly=true').length;
+  assert.equal(lists(), 1, 'once at start-up');
+  // A message whose notice never comes (published by a server on an older version during a deploy).
+  server.state.messages.push({ id: '77777777-7777-4777-8777-777777777777', createdAt: new Date().toISOString(), source: 'badge',
+    fromUserId: MARIA, fromName: 'Maria Lopez', fromDeviceName: 'Room 1', toKind: 'person', toUserId: ME, toGroupId: null, toName: 'Alex Rivera',
+    text: 'No notice for this one', durationMs: 900, recipients: [{ userId: ME, name: 'Alex Rivera', state: 'inbox' }], readByMe: false });
+  server.closeStreams();
+  await until(() => got.length === 1);
+  assert.equal(got[0].text, 'No notice for this one');
+  assert.equal(lists(), 2, 'once more on the reconnect');
 });
 
 test('feed: only messages for me from someone else are messages; the rest is activity', async () => {

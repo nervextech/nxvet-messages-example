@@ -1,8 +1,10 @@
 // New messages for you, as they arrive, without polling.
 //
 // It listens to the event stream and, for each `staff_message` notice, fetches that one message.
-// When the stream says events may have been missed (start-up, a reset) it lists the unread ones
-// once. Each message is emitted once.
+// Each time the stream connects (start-up, and about every 30 minutes after) and when the stream
+// says events may have been missed (a reset), it lists the unread ones once: one cheap request that
+// catches anything a notice did not announce, for example during a server deploy.
+// Each message is emitted once.
 //
 // Events:
 //   'message' (message)        a message for you that you did not send
@@ -32,7 +34,7 @@ export class MessageFeed extends EventEmitter {
   async start() {
     const me = await this.client.me();
     this._stream ??= new EventStream({ client: this.client, organizationId: me.organizationId, ...this._streamOptions });
-    this._stream.on('sync', () => this._enqueue(() => this._sync()));
+    this._stream.on('sync', (reason) => { if (reason === 'reset') this._enqueue(() => this._sync()); });
     this._stream.on('event', (event) => {
       if (event.type !== 'staff_message' || !event.data?.id) return;
       if (event.data.kind === 'sent') this._enqueue(() => this._fetch(event.data.id));
@@ -41,6 +43,7 @@ export class MessageFeed extends EventEmitter {
     this._stream.on('fatal', (error) => this.emit('fatal', error));
     this._stream.on('open', (info) => {
       this.emit('open', info);
+      this._enqueue(() => this._sync());
       if (this._presenceMinutes) this._enqueue(() => this.client.startListening({ minutes: this._presenceMinutes }));
     });
     this._stream.on('close', (reason) => this.emit('close', reason));

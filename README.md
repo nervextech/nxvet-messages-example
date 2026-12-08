@@ -146,11 +146,12 @@ Good practice for any client of this API, and where to find it here:
 | Practice | Where |
 |---|---|
 | One event stream per process; never poll the inbox | `src/stream.mjs`, `src/feed.mjs` |
-| Resume with `Last-Event-ID` after every disconnect; on `reset`, list unread once | `src/stream.mjs` |
+| Resume with `Last-Event-ID` after every disconnect | `src/stream.mjs` |
+| List unread once on every connect and on `reset`, so nothing depends on a single notice | `src/feed.mjs` |
 | The server ends streams after about 30 minutes: reconnect after a short random pause | `src/stream.mjs` |
 | Back off after failures (up to 60 seconds), honour `Retry-After`, stop for good on 401, 402, 403 | `src/stream.mjs`, `src/client.mjs` |
 | Fetch one message per notice (`GET …/staff-messages/{id}`), one request at a time | `src/feed.mjs` |
-| Give every send a `clientMessageId`, so a retry can never ring a badge twice | `src/client.mjs` |
+| Give every send a `clientMessageId` and reuse it on every retry, so a retry can never ring a badge twice. A `409` means the first attempt is still running: ask again | `src/client.mjs` |
 | Check a recording before uploading it | `src/wav.mjs` |
 | A timeout on every request; retry only what is safe to repeat | `src/client.mjs` |
 | Fetch who you are and the staff list once, and reuse them | `src/client.mjs` |
@@ -193,7 +194,7 @@ The full reference is on [api.nx.vet](https://api.nx.vet).
 npm test
 ```
 
-71 tests, about 7 seconds, no network: the client, the stream, the assistant's rules and every
+73 tests, about 7 seconds, no network: the client, the stream, the assistant's rules and every
 command run against a stand-in server in `test/mock-server.mjs`.
 
 ## License
