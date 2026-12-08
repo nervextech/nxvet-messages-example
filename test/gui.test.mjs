@@ -333,8 +333,11 @@ test('server: presence that was already on (the assistant is using it) is shown,
   assert.equal((await (await call('GET', '/api/state')).json()).presence.listening, true);
   const t = await tab();
   await until(() => t.of('status').some((s) => s.state === 'live'));
-  assert.equal(mock.calls('PUT', '/presence').length, 0, 'it does not take over what it did not switch on');
   assert.equal((await (await call('PUT', '/api/presence')).json()).listening, true); // the switch pressed while already on
+  // Its owner stops and removes it. At the next reconnect this server brings it back.
+  mock.state.presence = null;
+  mock.closeStreams();
+  await until(() => mock.state.presence !== null, 2000, 'presence to come back on reconnect');
   t.close();
   await gui.close();
   gui = null;
