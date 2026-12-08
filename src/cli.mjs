@@ -224,6 +224,9 @@ async function follow(command, { client, flags, out, json, stderr, signal }) {
   // `wait` is one step of an agent's loop: its presence outlives the command a little and lapses
   // by itself when the loop stops. `listen` holds it while it runs and removes it on the way out.
   const presenceMinutes = flags.noPresence ? null : command === 'wait' ? Math.ceil(limit / 60) + 15 : 60;
+  // Presence that was already on belongs to something else (the assistant, the browser app): it is
+  // kept alive while this runs, and left on when this stops.
+  const presenceWasOn = presenceMinutes ? (await client.listening().catch(() => ({ listening: false }))).listening : false;
   const feed = new MessageFeed({ client, presenceMinutes });
   const { ended, finish } = lifetime(feed, signal, stderr);
   const saveDir = typeof flags.saveAudio === 'string' ? path.resolve(flags.saveAudio) : null;
@@ -264,7 +267,7 @@ async function follow(command, { client, flags, out, json, stderr, signal }) {
   clearTimeout(timer);
   feed.stop();
   await feed.idle().catch(() => {});
-  if (command === 'listen' && presenceMinutes) await client.stopListening().catch(() => {});
+  if (command === 'listen' && presenceMinutes && !presenceWasOn) await client.stopListening().catch(() => {});
   if (command === 'wait') {
     // A queue-pop for an AI agent's loop: what is returned is marked read unless --peek.
     if (got.length && !flags.peek) await client.markRead(got.map((m) => m.id)).catch(() => {});
@@ -285,6 +288,7 @@ async function assistant({ client, flags, out, stderr, env, signal }) {
   const system = systemPrompt({ ownerName, clinicName: me.organizationName, instructions });
   const command = responderCommand({ env, system });
   const presence = !flags.noPresence && !flags.dryRun;
+  const presenceWasOn = presence ? (await client.listening().catch(() => ({ listening: false }))).listening : false;
   const feed = new MessageFeed({ client, presenceMinutes: presence ? 60 : null });
   const stamp = () => new Date().toLocaleTimeString();
   const options = {
@@ -311,7 +315,7 @@ async function assistant({ client, flags, out, stderr, env, signal }) {
   const code = await ended;
   bot.stop();
   await bot.idle();
-  if (presence) await client.stopListening().catch(() => {});
+  if (presence && !presenceWasOn) await client.stopListening().catch(() => {});
   out(`Answered ${bot.stats.answered}, left ${bot.stats.skipped}, failed ${bot.stats.failed}.`);
   return code;
 }

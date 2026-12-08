@@ -57,7 +57,10 @@ export async function createGuiServer({ client, port = 0, host = '127.0.0.1', st
   let stream = null;
   let idleTimer = null;
   let streamState = 'idle'; // idle | connecting | live | reconnecting | stopped
-  let presenceMinutes = null; // renewed on each connect while the person has it switched on
+  // Presence this server switched on itself: renewed on each connect, and removed when it closes.
+  // Presence that was already on (the assistant, or another window, is using it) is shown and can be
+  // switched off by the person, but is never removed just because this server stops.
+  let presenceMinutes = null;
   const pending = new Map(); // message id -> timer: a burst of notices about one message is one fetch
   let queue = Promise.resolve();
 
@@ -169,7 +172,6 @@ export async function createGuiServer({ client, port = 0, host = '127.0.0.1', st
       const me = await client.me();
       const [directory, presence] = await Promise.all([client.directory({ maxAgeMs: 0 }), client.listening().catch(() => ({ listening: false }))]);
       const name = (directory.people || []).find((p) => p.userId === me.userId)?.name || me.email;
-      if (presence.listening && presenceMinutes === null) presenceMinutes = 60;
       return json(200, { me: { userId: me.userId, name, organizationName: me.organizationName }, people: directory.people || [], groups: directory.groups || [], presence, stream: streamState });
     }
     if (route === 'GET /api/messages') {
@@ -209,8 +211,10 @@ export async function createGuiServer({ client, port = 0, host = '127.0.0.1', st
       return json(200, await client.markRead(ids));
     }
     if (route === 'PUT /api/presence') {
-      presenceMinutes = 60;
-      return json(200, await client.startListening({ minutes: presenceMinutes }));
+      const already = presenceMinutes === null && (await client.listening().catch(() => ({ listening: false }))).listening;
+      const result = await client.startListening({ minutes: 60 });
+      if (!already) presenceMinutes = 60; // ours to renew and to remove
+      return json(200, result);
     }
     if (route === 'DELETE /api/presence') {
       presenceMinutes = null;

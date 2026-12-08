@@ -662,6 +662,14 @@ test('cli: listen prints messages as they arrive, saves their audio, and removes
   assert.equal(server.state.presence, null);
 });
 
+test('cli: listen and wait leave presence on when something else had already switched it on', async () => {
+  server.state.presence = { minutes: 60 }; // the assistant is running
+  await cli('listen'); // stopped by the helper after 1.5 s
+  assert.deepEqual(Boolean(server.state.presence), true, 'the assistant still gets badge messages');
+  await cli('wait', '--timeout', '1', '--json');
+  assert.equal(Boolean(server.state.presence), true);
+});
+
 test('cli: a refused key ends listen with the reason instead of retrying forever', async () => {
   server.state.streamStatus = 402;
   const result = await cli('listen', '--no-presence');

@@ -328,6 +328,25 @@ test('server: presence switched on in the page is renewed when the stream reconn
   gui = null;
 });
 
+test('server: presence that was already on (the assistant is using it) is shown, renewed if asked, and never removed by closing', async () => {
+  mock.state.presence = { minutes: 60 }; // switched on by something else before this server started
+  assert.equal((await (await call('GET', '/api/state')).json()).presence.listening, true);
+  const t = await tab();
+  await until(() => t.of('status').some((s) => s.state === 'live'));
+  assert.equal(mock.calls('PUT', '/presence').length, 0, 'it does not take over what it did not switch on');
+  assert.equal((await (await call('PUT', '/api/presence')).json()).listening, true); // the switch pressed while already on
+  t.close();
+  await gui.close();
+  gui = null;
+  assert.deepEqual(mock.state.presence, { minutes: 60 }, 'still on: the assistant keeps getting badge messages');
+});
+
+test('server: switching presence off in the page is the person\'s own choice and is honoured', async () => {
+  mock.state.presence = { minutes: 60 };
+  assert.equal((await (await call('DELETE', '/api/presence')).json()).listening, false);
+  assert.equal(mock.state.presence, null);
+});
+
 test('cli: gui starts the server, says where, and stops cleanly', async () => {
   const { run } = await import('../src/cli.mjs');
   let out = '';
