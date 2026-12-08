@@ -112,7 +112,7 @@ node bin/nxmsg.mjs listen --save-audio ./heard
 | `whoami` | Who the key acts as |
 | `people` | Who you can send to: people, groups, and who is on a badge now |
 | `send --to <name> --text "..."` | Typed text, spoken on their badge (300 characters at most) |
-| `send --to <name> --audio file.wav` | A recording: 16-bit mono WAV, half a second to 60 seconds |
+| `send --to <name> --audio file.wav` | A recording: any uncompressed WAV (8 to 32-bit or float, mono or stereo, 8 to 192 kHz), half a second to 60 seconds |
 | `inbox [--unread]` | Your messages, newest first |
 | `audio <id> [-o file.wav]` | Save a message's audio |
 | `read <id>... \| --all` | Mark messages as read |
@@ -149,6 +149,18 @@ Messages sent from the Messages page or the API reach you either way.
 ![Checking in on a badge and turning presence on](docs/badges.png)
 
 Sending from a badge goes through the badge's voice agent. If the voice agent is off for the clinic or for that badge (Device Status), nothing said on it becomes a message; the badge still receives messages.
+
+### Recordings
+
+`send --audio` takes any uncompressed WAV: 8, 16, 24 or 32-bit, or float, mono or stereo (the
+server mixes it to one channel), 8 to 192 kHz, half a second to a minute, 12 MB at most. MP3, M4A
+and other compressed audio are refused before anything is uploaded; convert them with
+
+```bash
+ffmpeg -i in.m4a -ac 1 -ar 16000 -c:a pcm_s16le out.wav
+```
+
+16 kHz mono 16-bit is the smallest that loses nothing: the badge plays 16 kHz.
 
 ## Your own AI as a teammate
 
@@ -223,7 +235,8 @@ Good practice for any client of this API, and where to find it here:
 | Back off after failures (up to 60 seconds), honour `Retry-After`, stop for good on 401, 402, 403 | `src/stream.mjs`, `src/client.mjs` |
 | Fetch one message per notice (`GET …/staff-messages/{id}`), one request at a time | `src/feed.mjs` |
 | Give every send a `clientMessageId` and reuse it on every retry, so a retry can never ring a badge twice. A `409` means the first attempt is still running: ask again | `src/client.mjs` |
-| Check a recording before uploading it | `src/wav.mjs` |
+| Check a recording before uploading it, by the same rules as the server | `src/wav.mjs` |
+| Send a recording as the raw request body, not base64 in JSON (a third smaller) | `src/client.mjs` |
 | A timeout on every request; retry only what is safe to repeat | `src/client.mjs` |
 | Fetch who you are and the staff list once, and reuse them | `src/client.mjs` |
 
@@ -265,7 +278,7 @@ The full reference is on [api.nx.vet](https://api.nx.vet).
 npm test
 ```
 
-98 tests, about 7 seconds, no network: the client, the stream, the assistant's rules, every
+100 tests, about 9 seconds, no network: the client, the stream, the assistant's rules, every
 command, and the browser app's logic and local server, run against a stand-in server in
 `test/mock-server.mjs`. The browser app's page itself was checked by hand in Chrome.
 

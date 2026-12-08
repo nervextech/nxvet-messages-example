@@ -126,18 +126,48 @@ test('resolve: a badge by name, serial or id', () => {
 // ── recordings ──────────────────────────────────────────────────────────────
 
 test('wav: a recording the server would take', () => {
-  assert.deepEqual(inspectWav(tinyWav({ seconds: 2, sampleRate: 15963 })), { sampleRate: 15963, channels: 1, bitsPerSample: 16, durationMs: 2000 });
+  assert.deepEqual(inspectWav(tinyWav({ seconds: 2, sampleRate: 15963 })), { sampleRate: 15963, channels: 1, bitsPerSample: 16, float: false, durationMs: 2000 });
   assert.equal(checkRecording(tinyWav({ seconds: 0.5 })).durationMs, 500);
   assert.equal(checkRecording(tinyWav({ seconds: 60 })).durationMs, 60_000);
+});
+
+test('wav: the formats the server takes are taken here too', () => {
+  for (const [options, expected] of [
+    [{ bits: 8 }, { bitsPerSample: 8, float: false }],
+    [{ bits: 24, sampleRate: 44100 }, { bitsPerSample: 24, sampleRate: 44100 }],
+    [{ bits: 32 }, { bitsPerSample: 32, float: false }],
+    [{ format: 3, bits: 32, channels: 2, sampleRate: 48000 }, { float: true, channels: 2 }],
+    [{ format: 3, bits: 64 }, { float: true, bitsPerSample: 64 }],
+    [{ extensible: true, format: 1, bits: 16 }, { bitsPerSample: 16, float: false }],
+    [{ extensible: true, format: 3, bits: 32, channels: 2 }, { float: true }],
+    [{ channels: 6, bits: 24, sampleRate: 48000 }, { channels: 6 }],
+    [{ sampleRate: 8000 }, { sampleRate: 8000 }],
+    [{ sampleRate: 192000 }, { sampleRate: 192000 }],
+  ]) {
+    const info = checkRecording(tinyWav({ seconds: 1, ...options }));
+    assert.equal(info.durationMs, 1000, JSON.stringify(options));
+    for (const [k, v] of Object.entries(expected)) assert.equal(info[k], v, `${k} for ${JSON.stringify(options)}`);
+  }
+  // A minute of 48 kHz stereo 16-bit (11.5 MB) fits; the byte limit is 12 MB.
+  assert.equal(checkRecording(tinyWav({ seconds: 60, sampleRate: 48000, channels: 2 })).durationMs, 60_000);
 });
 
 test('wav: what the server would refuse is refused here, with what to do', () => {
   assert.throws(() => checkRecording(Buffer.from('not audio at all, just some text that is long enough')), /not a WAV file/);
   assert.throws(() => checkRecording(tinyWav({ seconds: 0.2 })), /too short/);
   assert.throws(() => checkRecording(tinyWav({ seconds: 61 })), /too long/);
-  assert.throws(() => checkRecording(tinyWav({ channels: 2 })), /must be mono/);
-  assert.throws(() => checkRecording(tinyWav({ bits: 8 })), /16-bit PCM/);
-  assert.throws(() => checkRecording(Buffer.alloc(7 * 1024 * 1024)), /too large/);
+  assert.throws(() => checkRecording(tinyWav({ format: 7, bits: 8 })), /μ-law audio, which is compressed.*ffmpeg/);
+  assert.throws(() => checkRecording(tinyWav({ format: 0x55, bits: 16 })), /MP3 audio/);
+  assert.throws(() => checkRecording(tinyWav({ format: 0x99, bits: 16 })), /unknown encoding/);
+  assert.throws(() => checkRecording(tinyWav({ bits: 12 })), /12-bit audio/);
+  assert.throws(() => checkRecording(tinyWav({ format: 3, bits: 16 })), /16-bit float/);
+  assert.throws(() => checkRecording(tinyWav({ channels: 9, seconds: 0.6 })), /9 channels/);
+  assert.throws(() => checkRecording(tinyWav({ sampleRate: 7999 })), /7999 Hz/);
+  assert.throws(() => checkRecording(tinyWav({ sampleRate: 192001, seconds: 0.6 })), /192001 Hz/);
+  assert.throws(() => checkRecording(tinyWav({ channels: 2, blockAlign: 3 })), /damaged/);
+  assert.throws(() => checkRecording(tinyWav({ seconds: 0 })), /no audio/);
+  assert.throws(() => checkRecording(Buffer.from('ID3 this is an mp3 file, not a wav')), /not a WAV file/);
+  assert.throws(() => checkRecording(Buffer.alloc(13 * 1024 * 1024)), /too large/);
   assert.throws(() => checkRecording(tinyWav().subarray(0, 36)), WavError);
 });
 

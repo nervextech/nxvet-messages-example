@@ -113,18 +113,35 @@ test('client: while another request is sending the same id, it waits and gets th
   await assert.rejects(c.unreadCount(), (e) => e.status === 409, 'a conflict on anything else is not retried');
 });
 
-test('client: a recording goes up as base64, a message comes back with its audio', async () => {
+test('client: a recording goes up as raw bytes, a message comes back with its audio', async () => {
   const c = client();
   const wav = tinyWav({ seconds: 1 });
-  const sent = await c.send({ toName: 'Sam Patel', wav });
+  const sent = await c.send({ toName: 'Sam Patel', wav, clientMessageId: 'rec-1' });
   const stored = server.state.messages.at(-1);
   assert.equal(stored.audioBytes, wav.length);
   assert.equal(stored.text, null);
+  const request = server.calls('POST', '/staff-messages/audio').at(-1);
+  assert.equal(request.headers['content-type'], 'audio/wav');
+  assert.equal(request.rawBytes, wav.length, 'the body is the file itself, not base64');
+  assert.match(request.path, /toName=Sam\+Patel/);
+  assert.match(request.path, /clientMessageId=rec-1/);
   const message = await c.message(sent.messageId);
   assert.equal(message.sentByMe, true);
   assert.equal(await c.message('99999999-9999-4999-8999-999999999999'), null, 'not mine or not there: null, not an error');
   const audio = await c.audio(sent.messageId);
   assert.equal(audio.toString('ascii', 0, 4), 'RIFF');
+});
+
+test('client: a recording that fails midway is sent again whole, with the same id, and delivered once', async () => {
+  const c = client();
+  await c.me();
+  const wav = tinyWav({ seconds: 2 });
+  server.state.failNext = ['drop', 503];
+  await c.send({ toUserId: MARIA, wav, clientMessageId: 'rec-retry' });
+  const attempts = server.calls('POST', '/staff-messages/audio');
+  assert.equal(attempts.length, 3);
+  assert.ok(attempts.every((r) => r.path.includes('clientMessageId=rec-retry') && r.rawBytes === wav.length));
+  assert.equal(server.state.sends, 1);
 });
 
 test('client: the server refusing a send says so in its own words', async () => {
@@ -568,13 +585,13 @@ test('cli: send a recording, checked before it leaves', async () => {
   const good = path.join(dir, 'ok.wav');
   const stereo = path.join(dir, 'stereo.wav');
   fs.writeFileSync(good, tinyWav({ seconds: 2 }));
-  fs.writeFileSync(stereo, tinyWav({ channels: 2 }));
+  fs.writeFileSync(stereo, tinyWav({ format: 7, bits: 8 }));
   assert.equal((await cli('send', '--to', 'lopez', '--audio', good)).code, 0);
   assert.ok(server.state.messages.at(-1).audioBytes > 60_000);
   const before = server.state.sends;
   const bad = await cli('send', '--to', 'lopez', '--audio', stereo);
   assert.equal(bad.code, 1);
-  assert.match(bad.err, /must be mono/);
+  assert.match(bad.err, /μ-law/);
   assert.match((await cli('send', '--to', 'lopez', '--audio', path.join(dir, 'none.wav'))).err, /File not found/);
   assert.equal(server.state.sends, before, 'nothing was uploaded');
 });

@@ -37,7 +37,7 @@ const CSP = [
   'font-src https://fonts.gstatic.com', "connect-src 'self'", "media-src 'self' blob:", "img-src 'self' data:",
   "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
 ].join('; ');
-const MAX_BODY = 9 * 1024 * 1024; // a 6 MB recording as base64, and room for the rest
+const MAX_BODY = 17 * 1024 * 1024; // a 12 MB recording as base64, and room for the rest
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COOKIE = 'nxmsg_session';
 

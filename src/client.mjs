@@ -85,12 +85,16 @@ export class NxVetClient {
    * unknown (a timeout, a dropped connection, a 5xx): true for reads, and for writes that the
    * server treats as the same request.
    */
-  async request(method, path, { query, body, binary = false, retry = method === 'GET', retryConflict = false, signal } = {}) {
+  async request(method, path, { query, body, raw = null, binary = false, retry = method === 'GET', retryConflict = false, signal } = {}) {
     const url = new URL(this.baseUrl + path);
     for (const [k, v] of Object.entries(query || {})) if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
     const headers = { ...this.authHeaders(), accept: binary ? 'audio/wav' : 'application/json' };
     let payload;
-    if (body !== undefined) {
+    if (raw) {
+      // Bytes as they are (a recording): no JSON, no base64.
+      headers['content-type'] = raw.contentType;
+      payload = raw.bytes;
+    } else if (body !== undefined) {
       headers['content-type'] = 'application/json';
       payload = JSON.stringify(body);
     }
@@ -183,16 +187,18 @@ export class NxVetClient {
   }
 
   /**
-   * Send typed text (spoken on the badge) or a recording (a PCM16 mono WAV as a Buffer) to one
+   * Send typed text (spoken on the badge) or a recording (a WAV file as a Buffer) to one
    * person (`toUserId`, or `toName` for a check-in name) or one group (`toGroupId`).
    * Always carries a clientMessageId, so a retry can never deliver it twice. Pass your own to
    * retry safely across calls (after a crash, say): the same id always means the same message.
    */
   async send({ toUserId, toName, toGroupId, text, wav, clientMessageId = crypto.randomUUID() }) {
-    const body = { toUserId, toName, toGroupId, clientMessageId };
-    if (wav) body.audioBase64 = Buffer.from(wav).toString('base64');
-    else body.text = text;
-    const result = await this.request('POST', `${await this._org()}/staff-messages`, { body, retry: true, retryConflict: true });
+    const target = { toUserId, toName, toGroupId, clientMessageId };
+    const path = `${await this._org()}/staff-messages`;
+    // A recording goes as the request body itself: a third smaller than base64 in JSON.
+    const result = wav
+      ? await this.request('POST', `${path}/audio`, { query: target, raw: { bytes: Buffer.from(wav), contentType: 'audio/wav' }, retry: true, retryConflict: true })
+      : await this.request('POST', path, { body: { ...target, text }, retry: true, retryConflict: true });
     return { ...result, clientMessageId };
   }
 

@@ -13,7 +13,7 @@ export const HELP = `nxmsg: staff messages on NxVET and Extero badges, from the 
   nxmsg whoami                               who the API key acts as
   nxmsg people                               who you can send to (people, groups, who is on a badge)
   nxmsg send --to <name> --text "..."        send typed text (spoken on their badge)
-  nxmsg send --to <name> --audio message.wav    send a recording (16-bit mono WAV, up to 60 s)
+  nxmsg send --to <name> --audio message.wav    send a recording (any uncompressed WAV, up to 60 s)
   nxmsg inbox [--unread] [--limit 20]        your messages, newest first
   nxmsg audio <message-id> [-o file.wav]     save a message's audio
   nxmsg read <message-id>... | --all         mark messages as read
