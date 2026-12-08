@@ -9,7 +9,7 @@ program can do what the **Messages** page of app.nx.vet does:
 - check in on a badge, or take messages without wearing one;
 - let your own AI (Claude Code by default) answer colleagues for you.
 
-It is plain Node.js with no dependencies: about 1,000 lines you can read in one sitting and copy
+It is plain Node.js with no dependencies: about 1,300 lines you can read in one sitting and copy
 from. Everyone named in this README and in the tests is fictional.
 
 ## What you need
