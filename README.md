@@ -61,9 +61,9 @@ It runs on this computer only, and your API key stays here. Ctrl-C stops it.
 
 - **Conversations** with each person and group, the unread ones marked, and a search.
 - **Live**: a new message, and how far yours got ("Heard on their badge"), appear by themselves.
-- **Send** typed text or a recording made in the browser. Chrome, Edge and Firefox record Opus,
-  which goes up as it is (about 4 KB a second); Safari's recording is turned into a 16 kHz mono WAV
-  first.
+- **Send** typed text or a recording made in the browser. Chrome, Edge and Firefox record Opus at
+  32 kbit/s, which goes up as it is (about 4 KB a second); a browser that cannot record Opus (older
+  Safari records AAC) has its recording turned into a 16 kHz mono WAV first.
 - **Listen** to any message. Its audio is fetched only when you ask for it.
 - **Reach me without a badge** and **Badges** (check in and out) are one click each.
 

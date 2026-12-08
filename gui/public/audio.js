@@ -1,6 +1,7 @@
 // Recording a message in the browser. Chrome, Edge and Firefox record Opus (in WebM or Ogg), which
-// the API takes as it is: about 4 KB a second. A browser that records anything else (Safari: AAC)
-// gets its recording turned into a 16 kHz, 16-bit mono WAV file here, which the API also takes.
+// the API takes as it is: about 4 KB a second at 32 kbit/s. A browser that records anything else
+// (older Safari: AAC) gets its recording turned into a 16 kHz, 16-bit mono WAV file here, which the
+// API also takes.
 // Either way the recording is decoded once here, to refuse silence before anything is uploaded.
 import { MAX_RECORD_MS, MIN_RECORD_MS, encodeWav, isSilent } from './logic.js';
 
