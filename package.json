@@ -1,0 +1,14 @@
+{
+  "name": "nxvet-messages-example",
+  "version": "1.0.0",
+  "description": "Reference app for the NxVET staff messages API: talk to Extero badges and teammates from the command line, and let your own AI answer for you.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "bin": { "nxmsg": "bin/nxmsg.mjs" },
+  "engines": { "node": ">=20.3" },
+  "scripts": {
+    "test": "node --test",
+    "nxmsg": "node bin/nxmsg.mjs"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "model": "claude-opus-5-5",
+  "permissions": {
+    "allow": [
+      "Bash(node bin/nxmsg.mjs whoami*)",
+      "Bash(node bin/nxmsg.mjs people*)",
+      "Bash(node bin/nxmsg.mjs badges*)",
+      "Bash(node bin/nxmsg.mjs inbox*)",
+      "Bash(node bin/nxmsg.mjs wait*)",
+      "Bash(node bin/nxmsg.mjs presence*)",
+      "Bash(node bin/nxmsg.mjs audio*)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)"
+    ]
+  }
+}
