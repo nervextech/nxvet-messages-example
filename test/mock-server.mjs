@@ -8,7 +8,7 @@ export const ORG = '11111111-1111-4111-8111-111111111111';
 export const ME = '22222222-2222-4222-8222-222222222222';
 export const MARIA = '33333333-3333-4333-8333-333333333333';
 export const GROUP = '44444444-4444-4444-8444-444444444444';
-export const BADGE = '55555555-5555-4555-8555-555555555555';
+export const DEVICE = '55555555-5555-4555-8555-555555555555';
 
 /** A silent WAV file. `format` 1 is integer PCM, 3 float, 7 μ-law; `extensible` writes the 40-byte header. */
 export function tinyWav({ seconds = 1, sampleRate = 16000, channels = 1, bits = 16, format = 1, extensible = false, blockAlign = null } = {}) {
@@ -39,7 +39,7 @@ export async function startMockServer() {
     sends: 0,
     resumable: true,       // false: a Last-Event-ID gets `reset`
     presence: null,
-    wearers: {},
+    checkIns: {},          // deviceId -> who is checked in on it
     byClientId: new Map(),
     seq: 100,
   };
@@ -57,7 +57,7 @@ export async function startMockServer() {
   /** Adds a message and publishes its `staff_message` event to the open streams. */
   function addMessage(partial = {}) {
     const m = {
-      id: crypto.randomUUID(), createdAt: new Date().toISOString(), source: 'badge',
+      id: crypto.randomUUID(), createdAt: new Date().toISOString(), source: 'device',
       fromUserId: MARIA, fromName: 'Maria Lopez', fromDeviceName: 'Room 1',
       toKind: 'person', toUserId: ME, toGroupId: null, toName: 'Alex Rivera',
       text: 'Hey Alex, room 2 please', durationMs: 1800,
@@ -143,10 +143,10 @@ export async function startMockServer() {
     if (path === `${base}/staff-groups`) {
       return json(res, 200, {
         people: [
-          { userId: ME, name: 'Alex Rivera', role: null, onBadge: false },
-          { userId: MARIA, name: 'Maria Lopez', role: 'DVM', onBadge: true },
-          { userId: null, name: 'Sam Patel', role: 'Technician', onBadge: false },
-          { userId: '66666666-6666-4666-8666-666666666666', name: 'Maria Santos', role: null, onBadge: false },
+          { userId: ME, name: 'Alex Rivera', role: null, checkedIn: false },
+          { userId: MARIA, name: 'Maria Lopez', role: 'DVM', checkedIn: true },
+          { userId: null, name: 'Sam Patel', role: 'Technician', checkedIn: false },
+          { userId: '66666666-6666-4666-8666-666666666666', name: 'Maria Santos', role: null, checkedIn: false },
         ],
         groups: [{ id: GROUP, name: 'DVMs', members: [{ userId: MARIA, name: 'Maria Lopez' }] }],
       });
@@ -186,11 +186,17 @@ export async function startMockServer() {
       if (one[2]) { res.writeHead(200, { 'content-type': 'audio/wav' }); return res.end(tinyWav()); }
       return json(res, 200, view(m));
     }
-    if (path === '/api/devices') return json(res, 200, [{ id: BADGE, serial: 'extero-AB12', friendlyName: 'Room 1' }]);
-    if (path === `/api/nxhub/devices/${BADGE}/wearer`) {
-      if (req.method === 'PUT') state.wearers[BADGE] = { userId: body.userId ?? null, displayName: body.userId === ME ? 'Alex Rivera' : body.name ?? 'Maria Lopez' };
-      if (req.method === 'DELETE') { delete state.wearers[BADGE]; res.writeHead(204); return res.end(); }
-      return json(res, 200, { wearer: state.wearers[BADGE] ?? null });
+    if (path === '/api/devices') return json(res, 200, [{ id: DEVICE, serial: 'extero-AB12', friendlyName: 'Room 1' }]);
+    // Check-in, public API 3.0.0: only /check-in and the body field checkIn (the old /wearer is gone).
+    if (path === `/api/nxhub/devices/${DEVICE}/check-in`) {
+      if (req.method === 'PUT') {
+        state.checkIns[DEVICE] = {
+          userId: body.userId ?? null, displayName: body.userId === ME ? 'Alex Rivera' : body.name ?? 'Maria Lopez',
+          email: body.userId === ME ? 'alex@example.com' : null, sinceIso: new Date().toISOString(), expiresAtIso: null,
+        };
+      }
+      if (req.method === 'DELETE') { delete state.checkIns[DEVICE]; res.writeHead(204); return res.end(); }
+      return json(res, 200, { checkIn: state.checkIns[DEVICE] ?? null });
     }
     res.writeHead(404);
     return res.end('Not found.');

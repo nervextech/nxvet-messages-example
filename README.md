@@ -6,7 +6,7 @@ program can do what the **Messages** page of app.nx.vet does:
 - send a typed or recorded message to a teammate or a staff group. It plays on the Extero badge
   they are checked in on, and lands in their Messages;
 - get the messages sent to you, with their audio, the moment they arrive, without polling;
-- check in on a badge, or take messages without wearing one;
+- check a person in on a device (an Extero badge, NxHUB or Clip), or take messages without wearing one;
 - let your own AI (Claude Code by default) answer colleagues for you.
 
 It comes as a command line and as a small app in your browser. Both use the same client code.
@@ -65,7 +65,7 @@ It runs on this computer only, and your API key stays here. Ctrl-C stops it.
   32 kbit/s, which goes up as it is (about 4 KB a second); a browser that cannot record Opus (older
   Safari records AAC) has its recording turned into a 16 kHz mono WAV first.
 - **Listen** to any message. Its audio is fetched only when you ask for it.
-- **Reach me without a badge** and **Badges** (check in and out) are one click each.
+- **Reach me without a badge** and **Check in** (on any of the clinic's devices, and out) are one click each.
 
 On a narrow window it shows one pane at a time:
 
@@ -119,9 +119,9 @@ node bin/nxmsg.mjs listen --save-audio ./heard
 | `read <id>... \| --all` | Mark messages as read |
 | `listen [--save-audio <dir>]` | Print messages for you as they arrive |
 | `wait [--timeout 300]` | Block until a message arrives, print it, exit. For scripts and AI agents |
-| `badges` | The clinic's badges and who is checked in on each |
-| `check-in --badge <name> [--as <name>]` | Check in on a badge (yourself by default) |
-| `check-out --badge <name>` | Check out |
+| `devices` | The clinic's devices (Extero badges, NxHUBs, Clips) and who is checked in on each |
+| `check-in --device <name> [--as <name>]` | Check in on a device (yourself by default); `<name>` is its name, serial or id |
+| `check-out --device <name>` | Check whoever is on it out |
 | `presence [on\|off]` | Take messages said on a badge without wearing one |
 | `assistant` | Answer messages for you with your own AI |
 | `gui [--port 8787] [--no-open]` | The same in your browser |
@@ -137,7 +137,7 @@ in on. If Alex is on no badge, the badge answers "Alex isn't checked in".
 
 A program has two ways to be reached:
 
-- `check-in --badge "Room 1"`: the message plays on that badge, and is in your Messages;
+- `check-in --device "Room 1"`: the message plays on that badge, and is in your Messages;
 - `presence on`: for the next 12 hours a message said for you on a badge goes to your Messages
   instead. `listen`, `wait` and `assistant` turn this on while they run. If it was already on when
   one of them (or the browser app) starts, they leave it on when they stop, so stopping one does
@@ -147,7 +147,16 @@ A program has two ways to be reached:
 
 Messages sent from the Messages page or the API reach you either way.
 
-![Checking in on a badge and turning presence on](docs/badges.png)
+![Checking in on a device and turning presence on](docs/check-in.png)
+
+Check-in works on any device in the clinic, not only a badge: an Extero badge, an NxHUB or a Clip.
+Whoever is checked in on a device has what it records filed under their name. The API calls are
+`GET`, `PUT` (body `{ "userId": ... }` or `{ "name": ... }`) and `DELETE` on
+`/api/nxhub/devices/{deviceId}/check-in`; `GET` and `PUT` answer `{ "checkIn": { userId,
+displayName, email, sinceIso, expiresAtIso } }`, or `{ "checkIn": null }` when nobody is on it. In
+`staff-groups`, each person's `checkedIn` says whether they are checked in on a device right now, a
+message said on a device has `source: "device"`, and the event stream announces every check-in and
+check-out as `device_check_in_changed`. The browser app reloads its device list on that event.
 
 Sending from a badge goes through the badge's voice agent. If the voice agent is off for the clinic or for that badge (Device Status), nothing said on it becomes a message; the badge still receives messages.
 
@@ -266,6 +275,10 @@ curl -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
 curl -H "Authorization: Bearer $KEY" -o message.wav $API/staff-messages/<message id>/audio
 curl -N -H "Authorization: Bearer $KEY" -H "Accept: text/event-stream" \
      https://app.nx.vet/api/organizations/$ORG/stream
+curl -H "Authorization: Bearer $KEY" https://app.nx.vet/api/nxhub/devices/<device id>/check-in
+curl -X PUT -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+     -d '{"userId":"<id>"}' https://app.nx.vet/api/nxhub/devices/<device id>/check-in
+curl -X DELETE -H "Authorization: Bearer $KEY" https://app.nx.vet/api/nxhub/devices/<device id>/check-in
 ```
 
 The full reference is on [api.nx.vet](https://api.nx.vet).
@@ -277,8 +290,8 @@ The full reference is on [api.nx.vet](https://api.nx.vet).
 - The app sends the key only to `NXVET_API_URL` (app.nx.vet), and refuses plain `http` to anything
   but your own computer.
 - The key acts as you across the NxVET API, not only for messages. Run the app on a computer you
-  trust. NxVET can issue a key limited to messages (`staff-messages:read`, `staff-messages:send`):
-  ask support.
+  trust. NxVET can issue a key limited to messages (`staff-messages:read`, `staff-messages:send`,
+  and `nxhub:check-in:read`, `nxhub:check-in:write` for checking in): ask support.
 - Messages can hold names and clinical details. `--save-audio` and `audio` write recordings to your
   disk; delete them when you are done.
 
@@ -288,7 +301,7 @@ The full reference is on [api.nx.vet](https://api.nx.vet).
 npm test
 ```
 
-100 tests, about 9 seconds, no network: the client, the stream, the assistant's rules, every
+104 tests, about 9 seconds, no network: the client, the stream, the assistant's rules, every
 command, and the browser app's logic and local server, run against a stand-in server in
 `test/mock-server.mjs`. The browser app's page itself was checked by hand in Chrome.
 

@@ -92,7 +92,7 @@ export async function createGuiServer({ client, port = 0, host = '127.0.0.1', st
     stream.on('close', (reason) => { if (reason !== 'stopped' && streamState === 'live') setState('reconnecting', reason); });
     stream.on('fatal', (error) => setState('stopped', error.message));
     stream.on('event', ({ type, data }) => {
-      if (type === 'badge_wearer_changed') return broadcast('badges', {});
+      if (type === 'device_check_in_changed') return broadcast('devices', {});
       if (type !== 'staff_message') return undefined;
       if (!data?.id || !UUID.test(data.id) || /^0{8}-/.test(data.id)) return broadcast('refresh', {}); // "all read"
       clearTimeout(pending.get(data.id));
@@ -227,19 +227,19 @@ export async function createGuiServer({ client, port = 0, host = '127.0.0.1', st
       await client.stopListening();
       return json(200, { listening: false, expiresAtIso: null });
     }
-    if (route === 'GET /api/badges') {
-      const badges = await client.badges();
+    if (route === 'GET /api/devices') {
+      const devices = await client.devices();
       const rows = [];
-      for (const badge of badges.slice(0, 100)) rows.push({ ...badge, wearer: await client.wearer(badge.id).catch(() => null) });
-      return json(200, { badges: rows });
+      for (const device of devices.slice(0, 100)) rows.push({ ...device, checkIn: await client.getCheckIn(device.id).catch(() => null) });
+      return json(200, { devices: rows });
     }
-    if ((match = /^(PUT|DELETE) \/api\/badges\/([^/]+)\/wearer$/.exec(route))) {
-      const badge = id(match[2], 'badge');
-      if (match[1] === 'DELETE') { await client.checkOut(badge); return json(200, { wearer: null }); }
+    if ((match = /^(PUT|DELETE) \/api\/devices\/([^/]+)\/check-in$/.exec(route))) {
+      const device = id(match[2], 'device');
+      if (match[1] === 'DELETE') { await client.checkOut(device); return json(200, { checkIn: null }); }
       const b = await body(req);
       const who = b.userId ? { userId: id(b.userId, 'person') } : typeof b.name === 'string' && b.name.trim() ? { name: b.name.trim().slice(0, 120) } : null;
       if (!who) throw new HttpError(400, 'Say who is checking in.');
-      return json(200, { wearer: await client.checkIn(badge, who) });
+      return json(200, { checkIn: await client.checkIn(device, who) });
     }
     if (route === 'GET /api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });

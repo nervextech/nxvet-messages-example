@@ -32,7 +32,7 @@ export function resolveRecipient(to, directory, { selfUserId = null } = {}) {
     const group = groups.find((g) => g.id.toLowerCase() === to.toLowerCase());
     if (group) return { toGroupId: group.id, label: group.name, kind: 'group' };
     const person = people.find((p) => p.userId?.toLowerCase() === to.toLowerCase());
-    if (person) return { toUserId: person.userId, label: person.name, kind: 'person', onBadge: person.onBadge };
+    if (person) return { toUserId: person.userId, label: person.name, kind: 'person', checkedIn: person.checkedIn };
     throw new ResolveError(`Nobody and no group has the id ${to}.`);
   }
   const group = pick(to, groups, (g) => g.name, 'group');
@@ -49,22 +49,22 @@ export function resolveRecipient(to, directory, { selfUserId = null } = {}) {
   if (group && person) throw new ResolveError(`"${to}" matches the group ${group.name} and ${person.name}. Use the full name.`);
   if (person) {
     return person.userId
-      ? { toUserId: person.userId, label: person.name, kind: 'person', onBadge: person.onBadge }
-      : { toName: person.name, label: person.name, kind: 'person', onBadge: person.onBadge };
+      ? { toUserId: person.userId, label: person.name, kind: 'person', checkedIn: person.checkedIn }
+      : { toName: person.name, label: person.name, kind: 'person', checkedIn: person.checkedIn };
   }
   const known = [...groups.map((g) => g.name), ...people.map((p) => p.name)];
   throw new ResolveError(`Nobody called "${to}" here.${known.length ? ` You can send to: ${known.join(', ')}.` : ''}`);
 }
 
-/** A badge by its name, serial or id. */
-export function resolveBadge(query, badges) {
+/** A device by its name, serial or id. */
+export function resolveDevice(query, devices) {
   if (isUuid(query)) {
-    const byId = badges.find((b) => b.id.toLowerCase() === query.toLowerCase());
+    const byId = devices.find((b) => b.id.toLowerCase() === query.toLowerCase());
     if (byId) return byId;
   }
-  const bySerial = badges.find((b) => norm(b.serial) === norm(query));
+  const bySerial = devices.find((b) => norm(b.serial) === norm(query));
   if (bySerial) return bySerial;
-  const badge = pick(query, badges, (b) => b.name, 'badge');
-  if (!badge) throw new ResolveError(`No badge called "${query}".${badges.length ? ` Badges: ${badges.map((b) => b.name).join(', ')}.` : ''}`);
-  return badge;
+  const device = pick(query, devices, (d) => d.name, 'device');
+  if (!device) throw new ResolveError(`No device called "${query}".${devices.length ? ` Devices: ${devices.map((d) => d.name).join(', ')}.` : ''}`);
+  return device;
 }

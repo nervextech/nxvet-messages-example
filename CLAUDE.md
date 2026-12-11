@@ -9,12 +9,13 @@ Run it as `node bin/nxmsg.mjs <command>`; add `--json` when you need to read the
 | To | Run |
 |---|---|
 | See who you act for | `node bin/nxmsg.mjs whoami` |
-| See who can be messaged, and who is on a badge | `node bin/nxmsg.mjs people` |
+| See who can be messaged, and who is checked in on a device | `node bin/nxmsg.mjs people` |
 | Read messages | `node bin/nxmsg.mjs inbox --unread --json` |
 | Wait for the next message (blocks, no polling) | `node bin/nxmsg.mjs wait --timeout 540 --json` |
 | Send text (spoken on the badge) | `node bin/nxmsg.mjs send --to "Maria Lopez" --text "Room 2 is ready"` |
 | Send a recording | `node bin/nxmsg.mjs send --to DVMs --audio message.wav` |
-| Check in on a badge, or out | `node bin/nxmsg.mjs check-in --badge "Room 1"` / `check-out --badge "Room 1"` |
+| See the clinic's devices and who is checked in | `node bin/nxmsg.mjs devices` |
+| Check in on a device (an Extero badge, NxHUB or Clip), or out | `node bin/nxmsg.mjs check-in --device "Room 1"` / `check-out --device "Room 1"` |
 
 The person can also open the same thing in a browser with `node bin/nxmsg.mjs gui` (they run it;
 it stays open until they stop it).
