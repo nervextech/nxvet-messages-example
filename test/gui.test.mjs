@@ -9,12 +9,12 @@ import { NxVetClient } from '../src/client.mjs';
 import { createGuiServer } from '../gui/server.mjs';
 import { inspectWav } from '../src/wav.mjs';
 import * as logic from '../gui/public/logic.js';
-import { BADGE, GROUP, KEY, MARIA, ME, startMockServer, tinyWav, until } from './mock-server.mjs';
+import { DEVICE, GROUP, KEY, MARIA, ME, startMockServer, tinyWav, until } from './mock-server.mjs';
 
 // ── logic ───────────────────────────────────────────────────────────────────
 
 const msg = (over = {}) => ({
-  id: over.id || `m-${Math.random().toString(36).slice(2)}`, createdAt: '2026-12-08T15:00:00Z', source: 'badge',
+  id: over.id || `m-${Math.random().toString(36).slice(2)}`, createdAt: '2026-12-08T15:00:00Z', source: 'device',
   fromUserId: MARIA, fromName: 'Maria Lopez', fromDeviceName: 'Room 1', toKind: 'person', toUserId: ME, toGroupId: null, toName: 'Alex Rivera',
   text: 'Room 2 please', durationMs: 1800, sentByMe: false, toMe: true, unread: false, recipients: [], ...over,
 });
@@ -46,8 +46,8 @@ test('logic: a newer copy of a message replaces the old one', () => {
 });
 
 test('logic: who a new message can go to, and why not', () => {
-  const people = [{ userId: ME, name: 'Alex Rivera' }, { userId: MARIA, name: 'Maria Lopez', role: 'DVM', onBadge: true },
-    { userId: null, name: 'Sam Patel', role: 'Technician', onBadge: false }, { userId: 'u-3', name: 'Maria Santos', onBadge: false }];
+  const people = [{ userId: ME, name: 'Alex Rivera' }, { userId: MARIA, name: 'Maria Lopez', role: 'DVM', checkedIn: true },
+    { userId: null, name: 'Sam Patel', role: 'Technician', checkedIn: false }, { userId: 'u-3', name: 'Maria Santos', checkedIn: false }];
   const groups = [{ id: GROUP, name: 'DVMs', members: [{ userId: MARIA, name: 'Maria Lopez' }, { userId: ME, name: 'Alex Rivera' }] }, { id: 'g-2', name: 'Just me', members: [{ userId: ME, name: 'Alex Rivera' }] }];
   const all = logic.recipients(people, groups, ME);
   assert.deepEqual(all.map((o) => `${o.name}${o.disabled ? ' (no)' : ''}`), ['DVMs', 'Just me (no)', 'Maria Lopez', 'Sam Patel (no)', 'Maria Santos']);
@@ -67,6 +67,7 @@ test('logic: how far a sent message got, in words', () => {
   assert.equal(logic.origin(msg({ source: 'api' })), 'from an app');
   assert.equal(logic.origin(msg({ source: 'portal' })), 'from the Messages page');
   assert.equal(logic.origin(msg({ fromDeviceName: ' ' })), 'on a badge');
+  assert.equal(logic.origin(msg({ source: 'device', fromDeviceName: 'Room 3' })), 'on Room 3');
 });
 
 test('logic: times, days, initials and previews', () => {
@@ -109,7 +110,7 @@ after(async () => { await gui?.close(); await mock.close(); });
 beforeEach(async () => {
   await gui?.close();
   mock.closeStreams();
-  Object.assign(mock.state, { requests: [], messages: [], events: [], streamRequests: [], failNext: [], streamStatus: null, sendLimit: Infinity, sends: 0, resumable: true, presence: null, wearers: {}, seq: 100 });
+  Object.assign(mock.state, { requests: [], messages: [], events: [], streamRequests: [], failNext: [], streamStatus: null, sendLimit: Infinity, sends: 0, resumable: true, presence: null, checkIns: {}, seq: 100 });
   mock.state.byClientId.clear();
   gui = await createGuiServer({ client: new NxVetClient({ apiKey: KEY, baseUrl: mock.url, sleep: () => Promise.resolve() }), streamOptions: { minDelayMs: 5, maxDelayMs: 40 }, idleMs: 60 });
   const page = await fetch(gui.url);
@@ -262,16 +263,24 @@ test('server: messages, their audio, and marking read', async () => {
   assert.equal((await call('POST', '/api/read', { ids: [] })).status, 400);
 });
 
-test('server: presence and badge check-in', async () => {
+test('server: presence and device check-in', async () => {
   assert.equal((await (await call('PUT', '/api/presence')).json()).listening, true);
   assert.equal(mock.state.presence.minutes, 60);
   assert.equal((await (await call('DELETE', '/api/presence')).json()).listening, false);
   assert.equal(mock.state.presence, null);
 
-  assert.deepEqual((await (await call('GET', '/api/badges')).json()).badges, [{ id: BADGE, serial: 'extero-AB12', name: 'Room 1', wearer: null }]);
-  assert.equal((await (await call('PUT', `/api/badges/${BADGE}/wearer`, { userId: ME })).json()).wearer.displayName, 'Alex Rivera');
-  assert.equal((await call('PUT', `/api/badges/${BADGE}/wearer`, {})).status, 400);
-  assert.equal((await (await call('DELETE', `/api/badges/${BADGE}/wearer`)).json()).wearer, null);
+  assert.deepEqual((await (await call('GET', '/api/devices')).json()).devices, [{ id: DEVICE, serial: 'extero-AB12', name: 'Room 1', checkIn: null }]);
+  assert.equal((await (await call('PUT', `/api/devices/${DEVICE}/check-in`, { userId: ME })).json()).checkIn.displayName, 'Alex Rivera');
+  assert.equal((await (await call('PUT', `/api/devices/${DEVICE}/check-in`, { name: ' Sam Patel ' })).json()).checkIn.displayName, 'Sam Patel');
+  assert.equal((await call('PUT', `/api/devices/${DEVICE}/check-in`, {})).status, 400);
+  assert.equal((await (await call('DELETE', `/api/devices/${DEVICE}/check-in`)).json()).checkIn, null);
+  // What reached NxVET: the device / check-in names of public API 3.0.0.
+  assert.deepEqual(mock.calls('PUT', `/api/nxhub/devices/${DEVICE}/check-in`).map((r) => r.body), [{ userId: ME }, { name: 'Sam Patel' }]);
+  assert.equal(mock.calls('DELETE', `/api/nxhub/devices/${DEVICE}/check-in`).length, 1);
+  assert.equal(mock.state.requests.filter((r) => /wearer/.test(r.path)).length, 0, 'no call to the old /wearer route');
+  // The app's own old routes are gone too.
+  assert.equal((await call('GET', '/api/badges')).status, 404);
+  assert.equal((await call('PUT', `/api/badges/${DEVICE}/wearer`, { userId: ME })).status, 404);
 });
 
 test('server: one NxVET stream for every tab; a new message reaches them all, fetched once', async () => {
@@ -289,9 +298,12 @@ test('server: one NxVET stream for every tab; a new message reaches them all, fe
   assert.equal(mock.calls('GET', `/staff-messages/${m.id}`).length, 1, 'two notices, two tabs, one fetch');
 
   mock.publish('staff_message', { id: '00000000-0000-0000-0000-000000000000', kind: 'read' });
-  mock.publish('badge_wearer_changed', { deviceId: BADGE });
+  mock.publish('badge_wearer_changed', { deviceId: DEVICE }); // the old event name means nothing now
+  mock.publish('device_check_in_changed', { deviceId: DEVICE, deviceSerial: 'extero-AB12', userId: ME, displayName: 'Alex Rivera', source: 'portal' });
   mock.publish('task_created', { taskId: 't' });
-  await until(() => a.of('badges').length === 1 && a.of('refresh').length >= 2);
+  await until(() => a.of('devices').length === 1 && a.of('refresh').length >= 2);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(a.of('devices').length, 1, 'only device_check_in_changed tells the tabs to reload the devices');
   a.close(); b.close();
 });
 

@@ -117,8 +117,8 @@ textarea.field { resize: vertical; max-height: 10rem; }
 .choice:disabled { cursor: not-allowed; opacity: 0.7; }
 .choice .name { font-weight: 600; color: var(--ink); }
 .choice .detail { grid-column: 2; color: var(--muted); font-size: 0.875rem; }
-.badge-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.625rem 0; border-bottom: 1px solid var(--tint); }
-.badge-row .info { flex: 1 1 12rem; min-width: 0; }
+.device-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.625rem 0; border-bottom: 1px solid var(--tint); }
+.device-row .info { flex: 1 1 12rem; min-width: 0; }
 
 .toast { position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%); max-width: calc(100vw - 2rem); padding: 0.75rem 1rem; border-radius: var(--radius); background: var(--ink); color: #fff; font-weight: 600; box-shadow: 0 6px 20px rgb(23 51 59 / 0.25); z-index: 20; }
 .toast:empty { display: none; }

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { ApiError, NxVetClient } from './client.mjs';
 import { ConfigError, loadConfig, loadEnvFile } from './config.mjs';
 import { MessageFeed } from './feed.mjs';
-import { ResolveError, resolveBadge, resolveRecipient } from './resolve.mjs';
+import { ResolveError, resolveDevice, resolveRecipient } from './resolve.mjs';
 import { WavError, checkRecording } from './wav.mjs';
 import { Assistant, DEFAULTS, responderCommand, runResponder, systemPrompt, userPrompt } from './assistant.mjs';
 
@@ -19,9 +19,9 @@ export const HELP = `nxmsg: staff messages on NxVET and Extero badges, from the 
   nxmsg read <message-id>... | --all         mark messages as read
   nxmsg listen [--save-audio <dir>]          print messages for you as they arrive
   nxmsg wait [--timeout 300] [--peek]        block until a message for you arrives, print it, exit
-  nxmsg badges                               the clinic's badges and who is checked in
-  nxmsg check-in --badge <name> [--as <name>]   check in on a badge (yourself by default)
-  nxmsg check-out --badge <name>
+  nxmsg devices                              the clinic's devices and who is checked in on each
+  nxmsg check-in --device <name> [--as <name>]  check in on a device (yourself by default)
+  nxmsg check-out --device <name>
   nxmsg presence [on|off] [--minutes 720]    take messages said on a badge without wearing one
   nxmsg assistant [--groups] [--dry-run]     answer messages for you with your own AI (Claude Code)
   nxmsg gui [--port 8787] [--no-open]        the same in your browser: conversations, live updates, recording
@@ -60,7 +60,7 @@ const seconds = (ms) => `${Math.max(1, Math.round(ms / 1000))}s`;
 export function formatMessage(m) {
   const safe = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim();
   const from = m.sentByMe ? 'You' : safe(m.fromName) || safe(m.fromDeviceName) || 'A badge';
-  const via = m.source === 'badge' ? (m.fromDeviceName ? `on ${safe(m.fromDeviceName)}` : 'on a badge') : m.source === 'api' ? 'by a program' : 'from the portal';
+  const via = m.source === 'device' ? (m.fromDeviceName ? `on ${safe(m.fromDeviceName)}` : 'on a badge') : m.source === 'api' ? 'by a program' : 'from the portal';
   const to = m.toMe && m.toKind !== 'group' ? 'you' : safe(m.toName) || 'someone';
   const body = safe(m.text) || `(recording, ${seconds(m.durationMs)})`;
   const state = m.sentByMe && m.recipients?.length === 1 ? ` · ${m.recipients[0].state}` : '';
@@ -96,7 +96,7 @@ export async function run(argv, { stdout = process.stdout, stderr = process.stde
         if (flags.json) { json({ people: directory.people, groups: directory.groups }); return 0; }
         out('People');
         const self = (await client.me()).userId;
-        for (const p of directory.people || []) out(`  ${p.name}${p.userId === self ? ' (you)' : ''}${p.role ? ` (${p.role})` : ''}${p.onBadge ? ' · on a badge' : ''}${p.userId ? '' : ' · check-in name'}`);
+        for (const p of directory.people || []) out(`  ${p.name}${p.userId === self ? ' (you)' : ''}${p.role ? ` (${p.role})` : ''}${p.checkedIn ? ' · on a badge' : ''}${p.userId ? '' : ' · check-in name'}`);
         if (directory.groups?.length) {
           out('Groups');
           for (const g of directory.groups) out(`  ${g.name}: ${g.members.map((m) => m.name).join(', ') || 'nobody yet'}`);
@@ -146,22 +146,22 @@ export async function run(argv, { stdout = process.stdout, stderr = process.stde
         else out(result.unreadCount ? `${result.unreadCount} still unread` : 'Nothing unread.');
         return 0;
       }
-      case 'badges': {
-        const badges = await client.badges();
+      case 'devices': {
+        const devices = await client.devices();
         const rows = [];
-        for (const badge of badges) rows.push({ ...badge, wearer: await client.wearer(badge.id).catch(() => null) });
+        for (const device of devices) rows.push({ ...device, checkIn: await client.getCheckIn(device.id).catch(() => null) });
         if (flags.json) { json(rows); return 0; }
-        if (!rows.length) out('This clinic has no badges yet.');
-        for (const b of rows) out(`  ${b.name}  ${b.wearer ? `· ${b.wearer.displayName}` : '· nobody checked in'}`);
+        if (!rows.length) out('This clinic has no devices yet.');
+        for (const d of rows) out(`  ${d.name}  ${d.checkIn ? `· ${d.checkIn.displayName}` : '· nobody checked in'}`);
         return 0;
       }
       case 'check-in':
       case 'check-out': {
-        const badge = resolveBadge(String(need(flags.badge, 'Say which badge: --badge <name>.')), await client.badges());
+        const device = resolveDevice(String(need(flags.device, 'Say which device: --device <name>.')), await client.devices());
         if (command === 'check-out') {
-          await client.checkOut(badge.id);
-          if (flags.json) json({ badge: badge.name, wearer: null });
-          else out(`Nobody is checked in on ${badge.name} now.`);
+          await client.checkOut(device.id);
+          if (flags.json) json({ device: device.name, checkIn: null });
+          else out(`Nobody is checked in on ${device.name} now.`);
           return 0;
         }
         const me = await client.me();
@@ -171,9 +171,9 @@ export async function run(argv, { stdout = process.stdout, stderr = process.stde
           if (target.kind !== 'person') throw new UsageError('A group cannot check in.');
           who = target.toUserId ? { userId: target.toUserId } : { name: target.toName };
         }
-        const wearer = await client.checkIn(badge.id, who);
-        if (flags.json) json({ badge: badge.name, wearer });
-        else out(`${wearer.displayName} is checked in on ${badge.name}.`);
+        const checkIn = await client.checkIn(device.id, who);
+        if (flags.json) json({ device: device.name, checkIn });
+        else out(`${checkIn.displayName} is checked in on ${device.name}.`);
         return 0;
       }
       case 'presence': {

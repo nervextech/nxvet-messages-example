@@ -10,7 +10,7 @@ import { EventStream } from '../src/stream.mjs';
 import { MessageFeed } from '../src/feed.mjs';
 import { Assistant } from '../src/assistant.mjs';
 import { run } from '../src/cli.mjs';
-import { BADGE, GROUP, KEY, MARIA, ME, ORG, startMockServer, tinyWav, until } from './mock-server.mjs';
+import { DEVICE, GROUP, KEY, MARIA, ME, ORG, startMockServer, tinyWav, until } from './mock-server.mjs';
 
 let server;
 const opened = [];
@@ -24,7 +24,7 @@ beforeEach(() => {
   for (const s of opened.splice(0)) s.stop();
   server.closeStreams();
   Object.assign(server.state, { requests: [], messages: [], events: [], streamRequests: [], failNext: [], streamStatus: null,
-    sendLimit: Infinity, sends: 0, resumable: true, presence: null, wearers: {}, seq: 100 });
+    sendLimit: Infinity, sends: 0, resumable: true, presence: null, checkIns: {}, seq: 100 });
   server.state.byClientId.clear();
 });
 
@@ -168,11 +168,19 @@ test('client: inbox, unread, read, check-in and presence', async () => {
   assert.equal((await c.markRead([first.id])).unreadCount, 1);
   assert.equal((await c.markRead('all')).unreadCount, 0);
 
-  assert.deepEqual(await c.badges(), [{ id: BADGE, serial: 'extero-AB12', name: 'Room 1' }]);
-  assert.equal(await c.wearer(BADGE), null);
-  assert.equal((await c.checkIn(BADGE, { userId: ME })).displayName, 'Alex Rivera');
-  await c.checkOut(BADGE);
-  assert.equal(await c.wearer(BADGE), null);
+  assert.deepEqual(await c.devices(), [{ id: DEVICE, serial: 'extero-AB12', name: 'Room 1' }]);
+  assert.equal(await c.getCheckIn(DEVICE), null);
+  const checkIn = await c.checkIn(DEVICE, { userId: ME });
+  assert.equal(checkIn.displayName, 'Alex Rivera');
+  assert.equal(checkIn.userId, ME);
+  assert.equal((await c.getCheckIn(DEVICE)).displayName, 'Alex Rivera');
+  await c.checkOut(DEVICE);
+  assert.equal(await c.getCheckIn(DEVICE), null);
+  // The device / check-in names of public API 3.0.0, and only those.
+  assert.deepEqual(server.calls('PUT', `/api/nxhub/devices/${DEVICE}/check-in`).map((r) => r.body), [{ userId: ME }]);
+  assert.equal(server.calls('GET', `/api/nxhub/devices/${DEVICE}/check-in`).length, 3);
+  assert.equal(server.calls('DELETE', `/api/nxhub/devices/${DEVICE}/check-in`).length, 1);
+  assert.equal(server.state.requests.filter((r) => /wearer/.test(r.path)).length, 0, 'no call to the old /wearer route');
 
   assert.equal((await c.listening()).listening, false);
   assert.equal((await c.startListening({ minutes: 30 })).listening, true);
@@ -186,7 +194,7 @@ test('client: the staff list is reused for a minute, and refetched after a check
   await c.directory();
   await c.directory();
   assert.equal(server.calls('GET', '/staff-groups').length, 1);
-  await c.checkIn(BADGE, { userId: ME });
+  await c.checkIn(DEVICE, { userId: ME });
   await c.directory();
   assert.equal(server.calls('GET', '/staff-groups').length, 2);
 });
@@ -336,7 +344,7 @@ test('feed: every reconnect lists the unread ones once, so a message no notice a
   const lists = () => server.calls('GET', 'unreadOnly=true').length;
   assert.equal(lists(), 1, 'once at start-up');
   // A message whose notice never comes (published by a server on an older version during a deploy).
-  server.state.messages.push({ id: '77777777-7777-4777-8777-777777777777', createdAt: new Date().toISOString(), source: 'badge',
+  server.state.messages.push({ id: '77777777-7777-4777-8777-777777777777', createdAt: new Date().toISOString(), source: 'device',
     fromUserId: MARIA, fromName: 'Maria Lopez', fromDeviceName: 'Room 1', toKind: 'person', toUserId: ME, toGroupId: null, toName: 'Alex Rivera',
     text: 'No notice for this one', durationMs: 900, recipients: [{ userId: ME, name: 'Alex Rivera', state: 'inbox' }], readByMe: false });
   server.closeStreams();
@@ -571,12 +579,14 @@ async function cli(...argv) {
   return { code: await Promise.race([promise, new Promise((r) => setTimeout(() => { controller.abort(); r(promise); }, 1500))]), out, err };
 }
 
-test('cli: whoami, people, badges', async () => {
+test('cli: whoami, people, devices', async () => {
   assert.equal((await cli('whoami')).out, 'Alex Rivera at Example Vet\n');
   const people = (await cli('people')).out;
   assert.match(people, /Alex Rivera \(you\)\n/);
   assert.match(people, /Maria Lopez \(DVM\) · on a badge\n {2}Sam Patel \(Technician\) · check-in name[\s\S]*Groups\n {2}DVMs: Maria Lopez/);
-  assert.match((await cli('badges')).out, /Room 1 {2}· nobody checked in/);
+  assert.match((await cli('devices')).out, /Room 1 {2}· nobody checked in/);
+  assert.deepEqual(JSON.parse((await cli('devices', '--json')).out), [{ id: DEVICE, serial: 'extero-AB12', name: 'Room 1', checkIn: null }]);
+  assert.match((await cli('badges')).err, /Unknown command/, 'the old command name is gone');
   assert.equal(JSON.parse((await cli('whoami', '--json')).out).organizationId, ORG);
 });
 
@@ -628,7 +638,8 @@ test('cli: mistakes are explained and exit non-zero without a stack trace', asyn
     [['send', '--to', 'lopez', '--text', 'x'.repeat(301)], /300 at most/, 2],
     [['read'], /Give message ids, or --all/, 2],
     [['audio'], /Give the message id/, 2],
-    [['check-in'], /Say which badge/, 2],
+    [['check-in'], /Say which device: --device <name>/, 2],
+    [['check-in', '--device', 'lobby'], /No device called "lobby"\. Devices: Room 1/, 1],
     [['presence', 'maybe'], /on or off/, 2],
     [['dance'], /Unknown command/, 2],
   ]) {
@@ -655,12 +666,17 @@ test('cli: inbox, read, audio', async () => {
 });
 
 test('cli: check in yourself or someone else, and out', async () => {
-  assert.equal((await cli('check-in', '--badge', 'room 1')).out, 'Alex Rivera is checked in on Room 1.\n');
-  assert.deepEqual(server.state.wearers[BADGE].userId, ME);
-  await cli('check-in', '--badge', 'extero-ab12', '--as', 'sam');
-  assert.equal(server.calls('PUT', '/wearer').at(-1).body.name, 'Sam Patel');
-  assert.equal((await cli('check-out', '--badge', 'Room 1')).out, 'Nobody is checked in on Room 1 now.\n');
-  assert.match((await cli('check-in', '--badge', 'room 1', '--as', 'dvms')).err, /A group cannot check in/);
+  assert.equal((await cli('check-in', '--device', 'room 1')).out, 'Alex Rivera is checked in on Room 1.\n');
+  assert.deepEqual(server.state.checkIns[DEVICE].userId, ME);
+  await cli('check-in', '--device', 'extero-ab12', '--as', 'sam');
+  assert.equal(server.calls('PUT', `/api/nxhub/devices/${DEVICE}/check-in`).at(-1).body.name, 'Sam Patel');
+  const json = JSON.parse((await cli('check-in', '--device', 'room 1', '--json')).out);
+  assert.equal(json.device, 'Room 1');
+  assert.equal(json.checkIn.displayName, 'Alex Rivera');
+  assert.equal((await cli('check-out', '--device', 'Room 1')).out, 'Nobody is checked in on Room 1 now.\n');
+  assert.deepEqual(JSON.parse((await cli('check-out', '--device', 'Room 1', '--json')).out), { device: 'Room 1', checkIn: null });
+  assert.match((await cli('check-in', '--device', 'room 1', '--as', 'dvms')).err, /A group cannot check in/);
+  assert.match((await cli('check-in', '--badge', 'room 1')).err, /Say which device/, 'the old flag is gone');
 });
 
 test('cli: presence on, off and shown', async () => {

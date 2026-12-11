@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { ConfigError, loadConfig, loadEnvFile } from '../src/config.mjs';
 import { backoffMs, retryAfterMs } from '../src/client.mjs';
 import { createSseParser } from '../src/sse.mjs';
-import { ResolveError, resolveBadge, resolveRecipient } from '../src/resolve.mjs';
+import { ResolveError, resolveDevice, resolveRecipient } from '../src/resolve.mjs';
 import { WavError, checkRecording, contentTypeOf, inspectWav } from '../src/wav.mjs';
 import { readFileSync } from 'node:fs';
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
@@ -88,20 +88,21 @@ test('sse: an id does not carry over to the next event, and unknown fields are i
 
 const directory = {
   people: [
-    { userId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Alex Rivera', onBadge: false },
-    { userId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'Maria Lopez', onBadge: true },
-    { userId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', name: 'Maria Santos', onBadge: false },
-    { userId: null, name: 'Sam Patel', onBadge: false },
-    { userId: null, name: 'José Núñez', onBadge: false },
+    { userId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Alex Rivera', checkedIn: false },
+    { userId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'Maria Lopez', checkedIn: true },
+    { userId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', name: 'Maria Santos', checkedIn: false },
+    { userId: null, name: 'Sam Patel', checkedIn: false },
+    { userId: null, name: 'José Núñez', checkedIn: false },
   ],
   groups: [{ id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', name: 'DVMs' }, { id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', name: 'Sam squad' }],
 };
 
 test('resolve: a full name, a first name, a last name, accents and case', () => {
   assert.equal(resolveRecipient('maria lopez', directory).toUserId, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+  assert.equal(resolveRecipient('maria lopez', directory).checkedIn, true, 'checkedIn is carried through');
   assert.equal(resolveRecipient('Santos', directory).toUserId, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
   assert.equal(resolveRecipient('alex', directory).label, 'Alex Rivera');
-  assert.deepEqual(resolveRecipient('jose', directory), { toName: 'José Núñez', label: 'José Núñez', kind: 'person', onBadge: false });
+  assert.deepEqual(resolveRecipient('jose', directory), { toName: 'José Núñez', label: 'José Núñez', kind: 'person', checkedIn: false });
   assert.equal(resolveRecipient('dvms', directory).toGroupId, 'dddddddd-dddd-4ddd-8ddd-dddddddddddd');
   assert.equal(resolveRecipient('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', directory).label, 'Maria Lopez');
   assert.equal(resolveRecipient('DDDDDDDD-dddd-4ddd-8ddd-dddddddddddd', directory).kind, 'group');
@@ -116,13 +117,13 @@ test('resolve: never a guess', () => {
   assert.throws(() => resolveRecipient('alex', directory, { selfUserId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }), /Nobody called "alex"/, 'not to yourself');
 });
 
-test('resolve: a badge by name, serial or id', () => {
-  const badges = [{ id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', serial: 'extero-AB12', name: 'Room 1' }, { id: '00000000-0000-4000-8000-000000000001', serial: 'extero-CD34', name: 'Room 2' }];
-  assert.equal(resolveBadge('room 1', badges).serial, 'extero-AB12');
-  assert.equal(resolveBadge('EXTERO-cd34', badges).name, 'Room 2');
-  assert.equal(resolveBadge('ffffffff-ffff-4fff-8fff-ffffffffffff', badges).name, 'Room 1');
-  assert.throws(() => resolveBadge('room', badges), /More than one badge/);
-  assert.throws(() => resolveBadge('lobby', badges), /No badge called "lobby"\. Badges: Room 1, Room 2/);
+test('resolve: a device by name, serial or id', () => {
+  const devices = [{ id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', serial: 'extero-AB12', name: 'Room 1' }, { id: '00000000-0000-4000-8000-000000000001', serial: 'extero-CD34', name: 'Room 2' }];
+  assert.equal(resolveDevice('room 1', devices).serial, 'extero-AB12');
+  assert.equal(resolveDevice('EXTERO-cd34', devices).name, 'Room 2');
+  assert.equal(resolveDevice('ffffffff-ffff-4fff-8fff-ffffffffffff', devices).name, 'Room 1');
+  assert.throws(() => resolveDevice('room', devices), /More than one device/);
+  assert.throws(() => resolveDevice('lobby', devices), /No device called "lobby"\. Devices: Room 1, Room 2/);
 });
 
 // ── recordings ──────────────────────────────────────────────────────────────
@@ -200,7 +201,7 @@ test('wav: what the server would refuse is refused here, with what to do', () =>
 
 const now = Date.parse('2026-12-08T15:00:00Z');
 const incoming = (over = {}) => ({
-  id: 'm1', toMe: true, sentByMe: false, source: 'badge', toKind: 'person', text: 'What time is the recheck?',
+  id: 'm1', toMe: true, sentByMe: false, source: 'device', toKind: 'person', text: 'What time is the recheck?',
   createdAt: '2026-12-08T14:59:30Z', fromUserId: 'u-maria', fromName: 'Maria Lopez', ...over,
 });
 
@@ -287,6 +288,10 @@ test('cli: a message prints without the control characters someone could put in 
   assert.match(line, /^● .*Maria.* → you {2}on Room 1\n {4}hi/);
   assert.match(formatMessage(incoming({ text: null, durationMs: 2400, source: 'api', sentByMe: true, toMe: false, toName: 'Sam', recipients: [{ state: 'heard' }] })),
     /You → Sam {2}by a program · heard\n {4}\(recording, 2s\)/);
+  // source "device": said on a device; its name when known
+  assert.match(formatMessage(incoming({ source: 'device', fromDeviceName: 'Room 3' })), / → you {2}on Room 3\n/);
+  assert.match(formatMessage(incoming({ source: 'device', fromName: null, fromDeviceName: null })), /A badge → you {2}on a badge\n/);
+  assert.match(formatMessage(incoming({ source: 'portal' })), / → you {2}from the portal\n/);
 });
 
 // ── running the AI program ──────────────────────────────────────────────────

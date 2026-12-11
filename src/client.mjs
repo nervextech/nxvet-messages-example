@@ -148,7 +148,7 @@ export class NxVetClient {
     return `/api/nxhub/organizations/${(await this.me()).organizationId}`;
   }
 
-  /** Who can be sent to: `{ people: [{ userId, name, role, onBadge }], groups: [{ id, name, members }] }`. */
+  /** Who can be sent to: `{ people: [{ userId, name, role, checkedIn }], groups: [{ id, name, members }] }`. */
   async directory({ maxAgeMs = 60_000 } = {}) {
     const fresh = this._directory && Date.now() - this._directory.at < maxAgeMs;
     if (!fresh) this._directory = { at: Date.now(), value: await this.request('GET', `${await this._org()}/staff-groups`) };
@@ -220,24 +220,26 @@ export class NxVetClient {
     return this.request('GET', `${await this._org()}/staff-messages/presence`);
   }
 
-  /** The clinic's devices: `[{ id, serial, friendlyName }]`. */
-  async badges() {
+  /** The clinic's devices (Extero badges, NxHUBs, Clips): `[{ id, serial, name }]`. */
+  async devices() {
     const devices = await this.request('GET', '/api/devices');
     return (devices || []).map((d) => ({ id: d.id, serial: d.serial, name: d.friendlyName || d.serial }));
   }
 
-  async wearer(deviceId) {
-    return (await this.request('GET', `/api/nxhub/devices/${encodeURIComponent(deviceId)}/wearer`)).wearer;
+  /** Who is checked in on a device: `{ userId, displayName, email, sinceIso, expiresAtIso }`, or null. */
+  async getCheckIn(deviceId) {
+    return (await this.request('GET', `/api/nxhub/devices/${encodeURIComponent(deviceId)}/check-in`)).checkIn;
   }
 
-  /** Check a member (`userId`) or a check-in name (`name`) in on a badge. */
+  /** Check a member (`userId`) or a check-in name (`name`) in on a device, replacing whoever was on it. */
   async checkIn(deviceId, who) {
     this._directory = null;
-    return (await this.request('PUT', `/api/nxhub/devices/${encodeURIComponent(deviceId)}/wearer`, { body: who, retry: true })).wearer;
+    return (await this.request('PUT', `/api/nxhub/devices/${encodeURIComponent(deviceId)}/check-in`, { body: who, retry: true })).checkIn;
   }
 
+  /** Check whoever is on a device out. Safe to repeat. */
   async checkOut(deviceId) {
     this._directory = null;
-    await this.request('DELETE', `/api/nxhub/devices/${encodeURIComponent(deviceId)}/wearer`, { retry: true });
+    await this.request('DELETE', `/api/nxhub/devices/${encodeURIComponent(deviceId)}/check-in`, { retry: true });
   }
 }

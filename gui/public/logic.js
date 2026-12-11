@@ -77,9 +77,9 @@ export function recipients(people, groups, selfUserId, query = '') {
     if (p.userId && p.userId === selfUserId) continue;
     if (!fits(p.name)) continue;
     // A check-in name has no Messages inbox: it can only be reached on a badge.
-    const reachable = p.onBadge || Boolean(p.userId);
+    const reachable = p.checkedIn || Boolean(p.userId);
     out.push({ kind: 'person', userId: p.userId || null, name: p.name,
-      detail: [p.role, p.onBadge ? 'on a badge now' : reachable ? 'not on a badge: it will wait in their Messages' : 'not on a badge and has no account'].filter(Boolean).join(' · '),
+      detail: [p.role, p.checkedIn ? 'on a badge now' : reachable ? 'not on a badge: it will wait in their Messages' : 'not on a badge and has no account'].filter(Boolean).join(' · '),
       disabled: !reachable });
   }
   return out;

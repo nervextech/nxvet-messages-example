@@ -149,7 +149,7 @@ function renderThread({ scroll = false } = {}) {
   $('thread-title').textContent = c.kind === 'group' ? `${c.title} (group)` : c.title;
   $('thread-sub').textContent = c.kind === 'group'
     ? 'Everyone in the group gets it. Those on a badge hear it there.'
-    : person ? (person.onBadge ? 'On a badge now: your message plays there.' : person.userId ? 'Not on a badge: your message waits in their Messages.' : 'Not on a badge, and has no account to read it in.') : '';
+    : person ? (person.checkedIn ? 'On a badge now: your message plays there.' : person.userId ? 'Not on a badge: your message waits in their Messages.' : 'Not on a badge, and has no account to read it in.') : '';
 
   const log = $('messages');
   const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
@@ -182,7 +182,7 @@ function renderThread({ scroll = false } = {}) {
 
 function renderComposer(c, person) {
   const cannot = !c.target ? 'This came from a badge nobody was checked in on, so there is nobody to answer.'
-    : person && !person.onBadge && !person.userId ? `${c.title} is not on a badge and has no account, so a message would not reach them.` : '';
+    : person && !person.checkedIn && !person.userId ? `${c.title} is not on a badge and has no account, so a message would not reach them.` : '';
   $('composer-note').hidden = !cannot;
   $('composer-note').textContent = cannot;
   const recording = Boolean(state.recorder);
@@ -369,7 +369,7 @@ function listen() {
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => { load({ quiet: true }); loadState().then(() => renderThread()).catch(() => {}); }, 200);
   });
-  source.addEventListener('badges', () => { loadState().then(() => { renderThread(); if ($('badges').open) loadBadges(); }).catch(() => {}); });
+  source.addEventListener('devices', () => { loadState().then(() => { renderThread(); if ($('devices').open) loadDevices(); }).catch(() => {}); });
   source.onerror = () => setStatus('lost'); // the browser reconnects by itself
 }
 
@@ -391,29 +391,29 @@ function renderPicker() {
   $('picker-empty').hidden = options.length > 0;
 }
 
-async function loadBadges() {
-  $('badges-error').hidden = true;
+async function loadDevices() {
+  $('devices-error').hidden = true;
   try {
-    const { badges } = await api('GET', '/api/badges');
-    $('badges-empty').hidden = badges.length > 0;
-    $('badges-empty').textContent = 'This clinic has no badges yet.';
-    $('badges-list').replaceChildren(...badges.map((b) => {
-      const mine = b.wearer?.userId && b.wearer.userId === state.me?.userId;
+    const { devices } = await api('GET', '/api/devices');
+    $('devices-empty').hidden = devices.length > 0;
+    $('devices-empty').textContent = 'This clinic has no devices yet.';
+    $('devices-list').replaceChildren(...devices.map((d) => {
+      const mine = d.checkIn?.userId && d.checkIn.userId === state.me?.userId;
       const act = async (method, body) => {
         try {
-          await api(method, `/api/badges/${encodeURIComponent(b.id)}/wearer`, body);
-          toast(method === 'PUT' ? `You are checked in on ${b.name}.` : `Nobody is checked in on ${b.name} now.`);
-          await loadBadges();
+          await api(method, `/api/devices/${encodeURIComponent(d.id)}/check-in`, body);
+          toast(method === 'PUT' ? `You are checked in on ${d.name}.` : `Nobody is checked in on ${d.name} now.`);
+          await loadDevices();
           await loadState();
           renderThread();
-        } catch (error) { $('badges-error').hidden = false; $('badges-error').textContent = error.message; }
+        } catch (error) { $('devices-error').hidden = false; $('devices-error').textContent = error.message; }
       };
-      return el('li', { class: 'badge-row' },
-        el('div', { class: 'info' }, el('p', { class: 'name', text: b.name }), el('p', { class: 'sub', text: b.wearer ? `${b.wearer.displayName} is checked in` : 'Nobody checked in' })),
-        mine ? null : el('button', { class: 'button', type: 'button', text: 'Check me in', 'aria-label': `Check me in on ${b.name}`, onclick: () => act('PUT', { userId: state.me.userId }) }),
-        b.wearer ? el('button', { class: 'button quiet', type: 'button', text: 'Check out', 'aria-label': `Check ${b.wearer.displayName} out of ${b.name}`, onclick: () => act('DELETE') }) : null);
+      return el('li', { class: 'device-row' },
+        el('div', { class: 'info' }, el('p', { class: 'name', text: d.name }), el('p', { class: 'sub', text: d.checkIn ? `${d.checkIn.displayName} is checked in` : 'Nobody checked in' })),
+        mine ? null : el('button', { class: 'button', type: 'button', text: 'Check me in', 'aria-label': `Check me in on ${d.name}`, onclick: () => act('PUT', { userId: state.me.userId }) }),
+        d.checkIn ? el('button', { class: 'button quiet', type: 'button', text: 'Check out', 'aria-label': `Check ${d.checkIn.displayName} out of ${d.name}`, onclick: () => act('DELETE') }) : null);
     }));
-  } catch (error) { $('badges-error').hidden = false; $('badges-error').textContent = error.message; }
+  } catch (error) { $('devices-error').hidden = false; $('devices-error').textContent = error.message; }
 }
 
 // ── wiring ──────────────────────────────────────────────────────────────────
@@ -423,7 +423,7 @@ $('older').addEventListener('click', loadOlder);
 $('back').addEventListener('click', close);
 $('new').addEventListener('click', () => { $('picker-filter').value = ''; renderPicker(); $('picker').showModal(); $('picker-filter').focus(); });
 $('picker-filter').addEventListener('input', renderPicker);
-$('open-badges').addEventListener('click', () => { $('badges').showModal(); loadBadges(); });
+$('open-devices').addEventListener('click', () => { $('devices').showModal(); loadDevices(); });
 $('presence').addEventListener('click', async () => {
   const on = $('presence').getAttribute('aria-checked') !== 'true';
   $('presence').disabled = true;

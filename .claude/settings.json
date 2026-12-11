@@ -4,7 +4,7 @@
     "allow": [
       "Bash(node bin/nxmsg.mjs whoami*)",
       "Bash(node bin/nxmsg.mjs people*)",
-      "Bash(node bin/nxmsg.mjs badges*)",
+      "Bash(node bin/nxmsg.mjs devices*)",
       "Bash(node bin/nxmsg.mjs inbox*)",
       "Bash(node bin/nxmsg.mjs wait*)",
       "Bash(node bin/nxmsg.mjs presence*)",
